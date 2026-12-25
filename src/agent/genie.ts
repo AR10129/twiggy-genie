@@ -1,13 +1,16 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { convertToModelMessages, dynamicTool, isStepCount, jsonSchema, streamText, type ToolSet, type UIMessage } from "ai";
 import { viewCart } from "@/commerce/cart";
 import { usualOrders } from "@/commerce/orders";
 import type { User } from "@/commerce/types";
+import { getDb } from "@/db";
 import { createTwiggyServer } from "@/mcp/server";
+import { backupModel } from "./backup/model";
+import type { Vocabulary } from "./backup/understand";
 import { isExplicitYes } from "./consent";
 import { replyLanguage } from "./language";
+import { configuredModels, withFallback } from "./model";
 import { systemPrompt } from "./prompt";
 
 export interface GenieMetadata {
@@ -64,17 +67,28 @@ export async function genieTools(client: Client, userSaidYes: boolean): Promise<
   ]));
 }
 
-export async function runGenie(user: User, messages: GenieMessage[], model: LanguageModelV4, abortSignal?: AbortSignal) {
+async function menuVocabulary(): Promise<Vocabulary> {
+  const db = await getDb();
+  const [dishes, restaurants] = await Promise.all([
+    db.query<{ name: string }>("SELECT DISTINCT split_part(name, ' (', 1) AS name FROM dishes"),
+    db.query<{ name: string }>("SELECT name FROM restaurants"),
+  ]);
+  return { dishes: dishes.map((row) => row.name), restaurants: restaurants.map((row) => row.name) };
+}
+
+/** `onUse` reports which model really answered, so evals and the UI can be honest about it. */
+export async function runGenie(user: User, messages: GenieMessage[], onUse?: (modelId: string) => void) {
   const [client, cart, usuals] = await Promise.all([connectToTwiggy(user), viewCart(user), usualOrders(user)]);
+  const language = replyLanguage(messages.filter((m) => m.role === "user").map(textOf));
+  const backup = backupModel(async () => ({ cart, usuals, language, allergens: user.allergens, vocabulary: await menuVocabulary() }));
   return streamText({
-    model,
-    instructions: systemPrompt({ user, cart, usuals, now: new Date(), language: replyLanguage(messages.filter((m) => m.role === "user").map(textOf)) }),
+    model: withFallback([...configuredModels(), backup], onUse),
+    instructions: systemPrompt({ user, cart, usuals, now: new Date(), language }),
     messages: await convertToModelMessages(messages),
     tools: await genieTools(client, isExplicitYes(textOf(messages.at(-1)))),
     stopWhen: isStepCount(12),
     temperature: 0.2,
-    maxRetries: 2,
-    abortSignal,
+    maxRetries: 0, // withFallback handles failures
     onEnd: () => void client.close(),
   });
 }

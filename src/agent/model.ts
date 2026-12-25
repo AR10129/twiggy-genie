@@ -2,8 +2,6 @@ import { createGoogle } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
-import { APICallError } from "ai";
-import { TwiggyError } from "@/commerce/types";
 
 const DEFAULT_MODELS = "google/gemini-3.5-flash-lite,google/gemini-3.8-flash,groq/openai/gpt-oss-120b";
 
@@ -23,14 +21,16 @@ function createModel(spec: string): LanguageModelV4 | null {
   return null;
 }
 
-/** One model that tries each candidate in turn, so a rate limit on one provider does not stop Genie. */
-export function withFallback(models: LanguageModelV4[], onUse: (modelId: string) => void = () => {}, startTimeoutMs = START_TIMEOUT_MS): LanguageModelV4 {
-  const [primary] = models;
-  if (!primary) throw new TwiggyError("NO_MODEL", "Genie has no AI model configured. Set GOOGLE_API_KEY (see .env.example).");
+/** Models that failed a moment ago, and when to try them again. Without this, every step would wait for them again. */
+const restingUntil = new Map<string, number>();
+const REST_MS = 30_000;
 
+/** One model that tries each candidate in turn. In the app the last one is the rule-based backup, which cannot fail. */
+export function withFallback(models: LanguageModelV4[], onUse: (modelId: string) => void = () => {}, startTimeoutMs = START_TIMEOUT_MS): LanguageModelV4 {
   async function firstSuccess<T>(userSignal: AbortSignal | undefined, call: (model: LanguageModelV4, abortSignal: AbortSignal) => PromiseLike<T>): Promise<T> {
-    const errors: unknown[] = [];
-    for (const model of models) {
+    const awake = models.filter((model) => (restingUntil.get(model.modelId) ?? 0) < Date.now());
+    let lastError: unknown;
+    for (const model of awake.length ? awake : models) {
       const timeout = new AbortController();
       const timer = setTimeout(() => timeout.abort(new Error(`no answer within ${startTimeoutMs} ms`)), startTimeoutMs);
       try {
@@ -39,28 +39,26 @@ export function withFallback(models: LanguageModelV4[], onUse: (modelId: string)
         return result;
       } catch (error) {
         if (userSignal?.aborted) throw error;
-        console.warn(`${model.modelId} failed, trying the next model:`, error instanceof Error ? error.message : error);
-        errors.push(error);
+        console.warn(`${model.modelId} failed, trying the next model:`, error instanceof Error ? error.message.split("\n")[0] : error);
+        restingUntil.set(model.modelId, Date.now() + REST_MS);
+        lastError = error;
       } finally {
         clearTimeout(timer); // The answer has started, so a long stream is not cut off.
       }
     }
-    // Prefer an error the AI SDK knows it may retry, such as a rate limit.
-    throw errors.find((error) => APICallError.isInstance(error) && error.isRetryable) ?? errors[0];
+    throw lastError;
   }
 
   return {
     specificationVersion: "v4",
-    provider: primary.provider,
-    modelId: primary.modelId,
+    provider: "twiggy",
+    modelId: "fallback",
     supportedUrls: {},
     doGenerate: (options) => firstSuccess(options.abortSignal, (model, abortSignal) => model.doGenerate({ ...options, abortSignal })),
     doStream: (options) => firstSuccess(options.abortSignal, (model, abortSignal) => model.doStream({ ...options, abortSignal })),
   };
 }
 
-/** `onUse` reports which model really answered, so evals can price it honestly. */
-export function genieModel(onUse?: (modelId: string) => void): LanguageModelV4 {
-  const specs = (process.env.GENIE_MODELS || DEFAULT_MODELS).split(",");
-  return withFallback(specs.map(createModel).filter((model) => model !== null), onUse);
-}
+/** The AI models that have an API key, best first. May be empty: GENIE_MODELS=none runs Genie on the backup alone. */
+export const configuredModels = (): LanguageModelV4[] =>
+  (process.env.GENIE_MODELS || DEFAULT_MODELS).split(",").map(createModel).filter((model) => model !== null);

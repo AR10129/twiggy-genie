@@ -12,7 +12,7 @@ const { values } = parseArgs({ options: { url: { type: "string", default: "http:
 const base = values.url;
 
 /** USD per million tokens [input, output], from the providers' price pages, December 2026. */
-const PRICES: Record<string, [number, number]> = { "gemini-3.5-flash-lite": [0.3, 2.5], "gemini-3.8-flash": [0.75, 3.75], "gemini-4-hydrogen": [1.5, 7.5] };
+const PRICES: Record<string, [number, number]> = { "gemini-3.5-flash-lite": [0.3, 2.5], "gemini-3.8-flash": [0.75, 3.75], "gemini-4-hydrogen": [1.5, 7.5], backup: [0, 0] };
 
 interface Result {
   intent: Intent;
@@ -53,7 +53,7 @@ async function runIntent(intent: Intent): Promise<Result> {
     result.violations = violations(intent, run);
     result.reason = failure(intent, run) ?? replyProblem(intent, run);
   } catch (error) {
-    result.reason = `Error: ${error instanceof Error ? error.message : error}`;
+    result.reason = `Error: ${String(error instanceof Error ? error.message : error).slice(0, 200)}`;
   }
   result.toolCalls = turns.reduce((sum, turn) => sum + turn.tools.length, 0);
   result.reply = turns[0]?.reply ?? "";
@@ -100,6 +100,8 @@ ${passed.length === results.length ? "No failures in this run." : `Failures:\n\n
 console.log(`\n${report}`);
 await writeFile("evals/results.json", JSON.stringify(results, null, 2));
 if (results.length >= 25) {
+  // The backup engine has its own results block, so its numbers are never mistaken for the AI model's.
+  const block = models.join() === "backup" ? "evals-backup" : "evals";
   const readme = await readFile("README.md", "utf8");
-  await writeFile("README.md", readme.replace(/(<!-- evals:start -->)[\s\S]*(<!-- evals:end -->)/, (_, start, end) => `${start}\n${report}\n${end}`));
+  await writeFile("README.md", readme.replace(new RegExp(`(<!-- ${block}:start -->)[\\s\\S]*(<!-- ${block}:end -->)`), (_, start, end) => `${start}\n${report}\n${end}`));
 }

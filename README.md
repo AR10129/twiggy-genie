@@ -74,6 +74,7 @@ npm run dev                  # http://localhost:3000
 | G1 | Streaming replies with an expandable tool trace | Done |
 | G2 | Remembers usual orders | Done |
 | G3 | Live order tracking in the chat (SSE) | Done |
+| Extra | Keeps taking orders when no AI model is available | Done |
 | Bonus | Voice in and out (browsers with speech support, such as Chrome) | Done |
 | Bonus | Hinglish, including "haan, kar do" as a yes | Done |
 | Bonus | Group orders, weather suggestions | Not built |
@@ -101,6 +102,30 @@ Failures:
 - #35 "a vegetarian dinner without dairy under 350" (Pune): Replied in Hinglish to English
 - #37 "jain food, gluten free" (Bengaluru): Never reached a preview
 <!-- evals:end -->
+
+This run came before the last fixes (9 to 11 in the failure log). The three failures passed when run again on their own.
+
+### Without any AI model
+
+If every AI model is unavailable, Genie answers with a rule-based backup (`src/agent/backup`) and says so in the chat. The same intents on the backup alone, with `GENIE_MODELS=none`:
+
+<!-- evals-backup:start -->
+| Metric | Result |
+|---|---|
+| Task success | 40 of 40 (100%) |
+| Constraint violations | 0 |
+| Average tool calls per task | 2.1 |
+| Latency per reply | median 0.1 s, p95 0.2 s |
+| Cost per task | $0.00000 (0 tokens in, 0 out) |
+| Model | backup |
+| Run | 2026-12-25 17:30 UTC against http://localhost:3000 |
+
+6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
+
+No failures in this run.
+<!-- evals-backup:end -->
+
+The backup was written with these intents in view, so read this as "the known cases work". It understands far fewer phrasings than the AI: it adds one dish at a time and needs words that appear on a menu.
 
 What failed along the way, and what changed, is in [evals/FAILURES.md](evals/FAILURES.md).
 

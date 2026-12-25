@@ -4,6 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type DynamicToolUIPart } from "ai";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { GenieMessage } from "@/agent/genie";
+import { BACKUP } from "@/agent/backup/name";
 import { api, type OrderView, type Profile } from "./api";
 import { OrderTracker } from "./OrderTracker";
 import { ToolTrace } from "./ToolTrace";
@@ -97,6 +98,7 @@ export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () =
                 </Fragment>
               );
             })}
+            {message.metadata?.models?.includes(BACKUP) && <p className="note">The AI is unavailable, so Genie answered with simple rules. All safety checks still apply.</p>}
           </article>
         ))}
         {busy && <p className="thinking" role="status">Genie is on it…</p>}

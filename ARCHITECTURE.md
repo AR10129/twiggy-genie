@@ -5,7 +5,7 @@ flowchart LR
   A[Claude, Cursor, MCP Inspector] -->|Streamable HTTP + bearer token| M["/mcp"]
   B[Genie web app] -->|session cookie| C["/api/chat"]
   B --> R[REST API]
-  C --> G[Genie agent] <--> L[LLM with fallback]
+  C --> G[Genie agent] <--> L[LLMs, then rule-based backup]
   G -->|in-process MCP client| S
   M --> S[Twiggy MCP server]
   S --> K[Commerce core + guardrails]
@@ -19,7 +19,7 @@ It is one Next.js app. All paths meet in the commerce core, so the rules cannot 
 |---|---|
 | `src/commerce` | Search, cart, orders, lifecycle, guardrails. Knows nothing about MCP or LLMs |
 | `src/mcp` | Exposes the core as 8 typed tools |
-| `src/agent` | Prompt, model fallback, consent gate |
+| `src/agent` | Prompt, model fallback, rule-based backup, consent gate |
 | `src/auth`, `src/db` | Users and tokens; one small SQL interface over Postgres or PGlite |
 | `src/app`, `src/components` | Routes and UI |
 
@@ -54,6 +54,14 @@ Above ₹2,000 or the user's budget, the first `place_order` returns a second id
 ## How Genie decides to ask or act
 
 It acts when the request holds any usable clue (dish, taste, price, time) and says what it assumed. It asks one question when there is no clue ("something nice") or nothing to refer to ("make it two" with an empty cart). Acting is cheap because nothing is ordered before the preview, so a wrong guess costs one message.
+
+## When the AI is unavailable
+
+Free AI tiers run out, and models go down. `withFallback()` tries each configured model in turn and rests a failed one for 30 seconds. The last entry is not an AI: `src/agent/backup` reads the message with plain rules.
+
+It is dressed as a language model, so it uses the same tool loop, consent gate and trace. There is no second ordering path to keep safe. If the AI stops halfway through a reply, the backup reads which tools already ran and finishes from there without repeating them. The chat says when the backup answered.
+
+The cost is about 500 lines of language rules that understand far less than a model. When a message is unclear, the backup asks instead of guessing.
 
 ## Guardrails
 

@@ -68,6 +68,7 @@ article.user p { background: var(--leaf); color: #fff; padding: 9px 14px; border
 .mark { flex: none; width: 20px; text-align: center; color: var(--leaf); font-weight: 700; }
 .refused .mark { color: var(--chilli); }
 .thinking { color: var(--soft); }
+.note { color: var(--soft); font-size: 0.85em; }
 .confirm { display: flex; flex-wrap: wrap; gap: 8px; }
 .composer { display: flex; gap: 8px; width: 100%; max-width: 720px; margin-inline: auto; }
 .composer input { min-width: 0; padding: 11px 14px; }

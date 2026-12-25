@@ -1,6 +1,5 @@
 import { consumeStream, createUIMessageStreamResponse, generateId, toUIMessageStream } from "ai";
 import { z } from "zod";
-import { genieModel } from "@/agent/model";
 import { runGenie, type GenieMessage } from "@/agent/genie";
 import { route } from "@/app/api/http";
 import { requireUser } from "@/app/api/session";
@@ -49,7 +48,7 @@ export const POST = (request: Request) =>
     const started = Date.now();
     const history: GenieMessage[] = [...(await loadChat(user.id)), { id: generateId(), role: "user", parts: [{ type: "text", text }] }];
     const models = new Set<string>();
-    const result = await runGenie(user, recent(history), genieModel((id) => models.add(id)));
+    const result = await runGenie(user, recent(history), (id) => models.add(id));
 
     return createUIMessageStreamResponse({
       stream: toUIMessageStream<any, GenieMessage>({
@@ -63,7 +62,7 @@ export const POST = (request: Request) =>
             : undefined,
         onError: (error) => {
           console.error("Genie failed", error);
-          return "Genie could not reach its AI model. Please try again in a moment.";
+          return "Genie hit a problem. Please try again in a moment.";
         },
         onEnd: ({ messages }) => saveChat(user.id, messages),
       }),
