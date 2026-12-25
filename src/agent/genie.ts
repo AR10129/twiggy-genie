@@ -7,6 +7,7 @@ import { usualOrders } from "@/commerce/orders";
 import type { User } from "@/commerce/types";
 import { createTwiggyServer } from "@/mcp/server";
 import { isExplicitYes } from "./consent";
+import { replyLanguage } from "./language";
 import { systemPrompt } from "./prompt";
 
 export interface GenieMetadata {
@@ -67,7 +68,7 @@ export async function runGenie(user: User, messages: GenieMessage[], model: Lang
   const [client, cart, usuals] = await Promise.all([connectToTwiggy(user), viewCart(user), usualOrders(user)]);
   return streamText({
     model,
-    instructions: systemPrompt({ user, cart, usuals, now: new Date() }),
+    instructions: systemPrompt({ user, cart, usuals, now: new Date(), language: replyLanguage(messages.filter((m) => m.role === "user").map(textOf)) }),
     messages: await convertToModelMessages(messages),
     tools: await genieTools(client, isExplicitYes(textOf(messages.at(-1)))),
     stopWhen: isStepCount(12),

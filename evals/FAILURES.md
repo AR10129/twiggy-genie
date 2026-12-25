@@ -50,3 +50,14 @@ Real failures found while building, newest last. Results after the changes are i
 
 - **Seen:** the main model returned "high demand", then the backup model did not answer until the request timed out.
 - **Change:** `withFallback()` gives each model 10 seconds to start answering, then moves on. Long answers are not cut off. Unit tested.
+
+## 9. Still Hinglish for English (intents 11 and 35, second full run: 37 of 40)
+
+- **Seen:** the clearer prompt rule from failure 4 reduced this but did not stop it.
+- **Change:** `replyLanguage()` picks the language in code and the prompt names just that one. A short "yes" keeps the language of the message before it. Unit tested.
+- **Lesson:** the same as failure 2. A rule the code can decide should not be left to the model.
+
+## 10. Asked when it should have acted (intent 37, "jain food, gluten free")
+
+- **Seen:** search returned five matches, and Genie asked for a cuisine instead of choosing.
+- **Change:** the ask-or-act rule now says a diet or allergy alone is enough to act on.

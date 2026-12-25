@@ -5,6 +5,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { isExplicitYes } from "@/agent/consent";
 import { genieTools } from "@/agent/genie";
+import { replyLanguage } from "@/agent/language";
 import { withFallback } from "@/agent/model";
 import { createTwiggyServer } from "@/mcp/server";
 import type { User } from "@/commerce/types";
@@ -17,6 +18,11 @@ describe("explicit yes", () => {
   it.each(["no", "yes but make it two", "don't order", "wait", "is it spicy?", "ok?", "nahi", "mat karo", "make it two", "sounds tasty", "", "yes if it is under 200"])(
     "%s -> not yes", (m) => expect(isExplicitYes(m)).toBe(false));
 });
+
+it.each([
+  [["a dessert under 150"], "English"], [["kuch teekha chahiye"], "Hinglish"], [["मुझे खाना चाहिए"], "Hindi"],
+  [["bhai biryani chahiye", "yes"], "Hinglish"], [["bhai biryani chahiye", "please make it two"], "English"], [["yes"], "English"],
+])("%j -> %s", (messages, language) => expect(replyLanguage(messages)).toMatch(new RegExp(`^${language}\\b`)));
 
 /** One chat turn: a fresh tool set, as in production. */
 async function turn(user: User, userSaidYes: boolean) {
