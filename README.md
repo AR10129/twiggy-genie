@@ -1,0 +1,96 @@
+# Twiggy Genie
+
+Order food in plain language, from Twiggy's own chat or from any AI assistant that speaks MCP.
+
+> "Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian."
+
+Built for India AI Open, Round 2 (AI Engineer, Build). Design and trade-offs are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Get a test token
+
+```bash
+curl -X POST https://YOUR-APP/api/eval/token -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+This creates a fresh user and returns `{"token":"..."}`. Send it to `https://YOUR-APP/mcp` as `Authorization: Bearer <token>`. Tokens last 7 days.
+
+## Connect an MCP client
+
+**Cursor**, or any client that supports headers:
+
+```json
+{ "mcpServers": { "twiggy": { "url": "https://YOUR-APP/mcp", "headers": { "Authorization": "Bearer TOKEN" } } } }
+```
+
+**Claude Desktop**, through the `mcp-remote` bridge:
+
+```json
+{ "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "https://YOUR-APP/mcp", "--header", "Authorization: Bearer TOKEN"] } } }
+```
+
+**MCP Inspector**: run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, and enter the URL and bearer token.
+
+## Test logins
+
+- **Try it as a guest** on the home page creates a private sample account in one click.
+- Or log in as `test@twiggy.example` with password `genie-test-login`. This account is shared.
+
+## Run it locally
+
+Needs Node 22 or newer. There is no database to install: without `DATABASE_URL` the app uses an embedded Postgres in `.pglite`.
+
+```bash
+npm install
+cp .env.example .env.local   # add GOOGLE_API_KEY for the chat; the MCP server needs no key
+npm run dev                  # http://localhost:3000
+```
+
+| Command | What it does |
+|---|---|
+| `npm test` | Unit and MCP protocol tests against an in-memory Postgres |
+| `npm run mcp:smoke` | Places and cancels an order through the running server with the official MCP client |
+| `npm run eval` | Runs all 40 sample intents end to end and updates the results below |
+
+`mcp:smoke` accepts a URL and `eval` accepts `--url`, so both can test the deployed app.
+
+## Deploy
+
+1. Create a Neon Postgres database and set `DATABASE_URL` to its pooled connection string.
+2. Run `npm run db:setup` once to create the tables and load the dataset.
+3. Import the repo in Vercel and set `DATABASE_URL` and `GOOGLE_API_KEY`.
+
+## Feature status
+
+| | Feature | Status |
+|---|---|---|
+| M1 | Sign-up, login, profile, per-user carts and orders | Done |
+| M2 | Commerce API: filters, ETA, carts, order lifecycle, closed restaurants | Done |
+| M3 | MCP server: 8 tools, typed input and output, per-user bearer tokens | Done |
+| M4 | Genie: multi-turn edits, one clarifying question, preview then yes | Done |
+| M5 | Guardrails in code: allergens, diet, ₹2,000 rule, injected text | Done |
+| M6 | Eval script over the sample intents | Done |
+| G1 | Streaming replies with an expandable tool trace | Done |
+| G2 | Remembers usual orders | Done |
+| G3 | Live order tracking in the chat (SSE) | Done |
+| Bonus | Voice in and out (browsers with speech support, such as Chrome) | Done |
+| Bonus | Hinglish, including "haan, kar do" as a yes | Done |
+| Bonus | Group orders, weather suggestions | Not built |
+
+## Eval results
+
+Each intent gets a fresh user. The runner talks to the app over HTTP, answers "yes" to previews, and judges carts and orders against the raw dataset files instead of the app's own guardrails.
+
+<!-- evals:start -->
+Not run yet. Run `npm run eval`.
+<!-- evals:end -->
+
+## AI usage log
+
+| Where | How AI was used | How it was checked |
+|---|---|---|
+| Code | Written with Claude Code from the brief | Type checks, 80+ automated tests, a real MCP client |
+| Dataset review | Claude Code profiled the data and found unlabelled fish, 8 poisoned descriptions and impossible intents | Each finding became a test or an eval rule |
+| Eval checker | The first version passed any safe dish, so "chicken biryani" was satisfied by paneer biryani | Tightened to compare the cart with the request |
+| Genie at runtime | Understands requests, picks dishes, writes replies | Every action goes through the coded rules |
+| Not used | Diet, allergy, price, ETA and confirmation logic | Plain code, because it must be right every time |

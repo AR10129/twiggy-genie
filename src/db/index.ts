@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { seedCatalogue } from "./seed";
+import { seedCatalogue, seedTestLogin } from "./seed";
 
 /** The only database surface the app uses, so Postgres and PGlite are interchangeable. */
 export interface Queryable {
@@ -55,6 +55,7 @@ export async function openPglite(dir?: string): Promise<Db> {
 export async function migrateAndSeed(db: Db): Promise<void> {
   await db.exec(await readFile(path.join(process.cwd(), "src/db/schema.sql"), "utf8"));
   await seedCatalogue(db);
+  await seedTestLogin(db);
 }
 
 // Cached on globalThis so Next.js hot reloads do not open a second database.
