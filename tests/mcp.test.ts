@@ -174,6 +174,10 @@ describe("search filters", () => {
     const found = await call("search_restaurants", { query: "prawn curry" });
     expect(found.restaurants).toHaveLength(0);
     expect(found.hidden_unsafe.reasons[0]).toContain("shellfish");
+    expect(found.message).toContain("shellfish");
+    const offered = found.alternatives.flatMap((r: any) => r.matching_dishes);
+    expect(offered.length).toBeGreaterThan(0);
+    for (const dish of offered) expect(dish.allergens).not.toContain("shellfish");
   });
 });
 

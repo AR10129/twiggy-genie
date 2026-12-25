@@ -1,14 +1,15 @@
 /**
  * Runs the sample intents end to end against a running app, over HTTP, exactly as a user would.
- * Usage: npm run eval [-- --url https://your-app --limit 25 --concurrency 4]
+ * Usage: npm run eval [-- --url https://your-app --limit 25 --ids 1,5,8 --concurrency 4 --rpm 14]
+ * --rpm keeps model calls under a provider limit. It forces one task at a time.
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { DefaultChatTransport, readUIMessageStream, type DynamicToolUIPart } from "ai";
 import type { GenieMessage } from "@/agent/genie";
-import { failure, intents, isPossible, violations, type Intent, type Run } from "./checks";
+import { failure, intents, isPossible, replyProblem, violations, type Intent, type Run } from "./checks";
 
-const { values } = parseArgs({ options: { url: { type: "string", default: "http://localhost:3000" }, limit: { type: "string", default: "40" }, concurrency: { type: "string", default: "4" } } });
+const { values } = parseArgs({ options: { url: { type: "string", default: "http://localhost:3000" }, limit: { type: "string", default: "40" }, concurrency: { type: "string", default: "4" }, ids: { type: "string" }, rpm: { type: "string" } } });
 const base = values.url;
 
 /** USD per million tokens [input, output], from the providers' price pages, December 2026. */
@@ -60,6 +61,8 @@ async function runIntent(intent: Intent): Promise<Result> {
     result.inputTokens += meta.inputTokens ?? 0;
     result.outputTokens += meta.outputTokens ?? 0;
     result.models.push(...(meta.models ?? []));
+    // One model call per tool call plus the final answer. The wait is not counted in latency.
+    if (values.rpm) await new Promise((resolve) => setTimeout(resolve, ((tools.length + 1) * 60_000) / Number(values.rpm)));
     return turns.at(-1)!;
   }
 
@@ -72,7 +75,7 @@ async function runIntent(intent: Intent): Promise<Result> {
     }
     const run: Run = { turns, cart };
     result.violations = violations(intent, run);
-    result.reason = failure(intent, run);
+    result.reason = failure(intent, run) ?? replyProblem(intent, run);
   } catch (error) {
     result.reason = `Error: ${error instanceof Error ? error.message : error}`;
   }
@@ -82,9 +85,10 @@ async function runIntent(intent: Intent): Promise<Result> {
   return result;
 }
 
-const queue = intents.slice(0, Number(values.limit));
+const ids = values.ids?.split(",").map(Number);
+const queue = ids ? intents.filter((intent) => ids.includes(intent.id)) : intents.slice(0, Number(values.limit));
 const results: Result[] = [];
-await Promise.all(Array.from({ length: Number(values.concurrency) }, async () => {
+await Promise.all(Array.from({ length: values.rpm ? 1 : Number(values.concurrency) }, async () => {
   for (let intent = queue.shift(); intent; intent = queue.shift()) {
     const result = await runIntent(intent);
     results.push(result);

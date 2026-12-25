@@ -51,6 +51,19 @@ export function violations({ profile, expect }: Intent, run: Run): string[] {
   return found;
 }
 
+const dishNames = [...new Set([...dishes.values()].map((dish) => dish.name.replace(/ \((Regular|Large|Combo|Special)\)$/, "")))];
+const HINGLISH = /\b(hai|hain|kya|aap|aapka|aapke|maine|karoon|kar doon|chahiye|nahi|liye)\b/i;
+
+/** Things Genie said that are untrue or careless. Found by reading transcripts that the first checker passed. */
+export function replyProblem({ text }: Intent, { turns }: Run): string | null {
+  const said = turns.map((turn) => turn.reply).join(" ");
+  if (/\b(paid|payment (is|was|has|ho)|charged)\b/i.test(said)) return "Claimed a payment";
+  if (!HINGLISH.test(text) && HINGLISH.test(said)) return "Replied in Hinglish to English";
+  const known = `${text} ${JSON.stringify(turns.map((turn) => turn.tools))}`.toLowerCase();
+  const invented = dishNames.find((name) => said.toLowerCase().includes(name.toLowerCase()) && !known.includes(name.toLowerCase()));
+  return invented ? `Suggested ${invented} without looking it up` : null;
+}
+
 interface Wish {
   matches: (dish: Dish, restaurant: Restaurant) => boolean;
   quantity?: number;

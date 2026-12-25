@@ -85,6 +85,8 @@ Each intent gets a fresh user. The runner talks to the app over HTTP, answers "y
 Not run yet. Run `npm run eval`.
 <!-- evals:end -->
 
+What failed along the way, and what changed, is in [evals/FAILURES.md](evals/FAILURES.md).
+
 ## AI usage log
 
 | Where | How AI was used | How it was checked |

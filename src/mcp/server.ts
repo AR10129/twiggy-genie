@@ -40,6 +40,11 @@ const dishFields = {
   spice_level: z.number().describe("0 mild to 5 very hot"), allergens: z.array(z.string()), rating: z.number(),
 };
 
+const restaurantMatchSchema = z.object({
+  restaurant_id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(), distance_km: z.number(),
+  open_hours: z.string(), matching_dishes: z.array(z.object({ ...dishFields, eta_minutes: z.number() })),
+});
+
 function reply(message: string, data: Record<string, unknown> = {}): CallToolResult {
   const body = { ok: true, message, ...data };
   return { structuredContent: body, content: [{ type: "text", text: JSON.stringify(body) }] };
@@ -74,7 +79,7 @@ export function createTwiggyServer(user: User): McpServer {
     title: "Search restaurants and dishes",
     description:
       "Find open restaurants that deliver to the user, each with its best matching dishes. Results already respect the user's diet and allergies. " +
-      "If nothing matches, relax one filter or tell the user; hidden_unsafe explains dishes withheld for safety.",
+      "If nothing matches, tell the user why (hidden_unsafe lists dishes withheld for safety) and offer something from alternatives.",
     inputSchema: {
       query: z.string().max(120).optional().describe("Dish or restaurant words, e.g. 'chicken biryani'. Omit it when browsing by filters"),
       cuisine: z.enum(["South Indian", "North Indian", "Chinese", "Street Food", "Healthy", "Seafood", "Biryani", "Desserts"]).optional(),
@@ -90,10 +95,8 @@ export function createTwiggyServer(user: User): McpServer {
     },
     outputSchema: {
       ...envelope,
-      restaurants: z.array(z.object({
-        restaurant_id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(), distance_km: z.number(),
-        open_hours: z.string(), matching_dishes: z.array(z.object({ ...dishFields, eta_minutes: z.number() })),
-      })).optional(),
+      restaurants: z.array(restaurantMatchSchema).optional(),
+      alternatives: z.array(restaurantMatchSchema).optional().describe("Offer these, but add one only after the user agrees"),
       hidden_unsafe: z.object({ count: z.number(), reasons: z.array(z.string()) }).optional(),
       closed_matches: z.array(z.string()).optional(),
     },
@@ -104,7 +107,12 @@ export function createTwiggyServer(user: User): McpServer {
     const limitNote = filters.max_price === undefined && maxPrice ? ` Dishes are capped at the user's ₹${maxPrice} budget.` : "";
     const message = result.restaurants.length
       ? `Found ${result.restaurants.length} open restaurants.${limitNote}`
-      : `Nothing safe and available matches in ${user.city}.${limitNote}`;
+      : [
+          `Nothing safe and available matches in ${user.city}.${limitNote}`,
+          result.hidden_unsafe.count > 0 ? `Matching dishes were withheld: ${result.hidden_unsafe.reasons.join(" ")} Tell the user this reason.` : "",
+          result.closed_matches.length ? `Closed right now: ${result.closed_matches.join(", ")}.` : "",
+          result.alternatives.length ? "Offer one or two dishes from alternatives and wait for the user to choose." : "",
+        ].filter(Boolean).join(" ");
     return reply(message, { ...result });
   }));
 

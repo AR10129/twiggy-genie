@@ -52,6 +52,8 @@ export interface SearchResult {
   /** Dishes that matched the words but were withheld as unsafe, so the agent can explain why. */
   hidden_unsafe: { count: number; reasons: string[] };
   closed_matches: string[];
+  /** Real, safe dishes to offer instead. Only filled when nothing matched. */
+  alternatives: RestaurantMatch[];
 }
 
 interface ParsedQuery {
@@ -91,7 +93,7 @@ export function searchCatalogue(
   const minSpice = filters.min_spice ?? (parsed.spicy ? 3 : 0);
   const byRestaurant = Map.groupBy(dishes, (dish) => dish.restaurant_id);
 
-  const hidden = new Map<string, number>();
+  const hidden = new Map<string, { allergy: boolean; count: number }>();
   let hiddenCount = 0;
   const closed: string[] = [];
   const results: RestaurantMatch[] = [];
@@ -122,7 +124,7 @@ export function searchCatalogue(
       const violations = dishViolations(dish, user.diet, allergens);
       if (violations.length > 0) {
         hiddenCount += 1;
-        for (const v of violations) hidden.set(v.message, (hidden.get(v.message) ?? 0) + 1);
+        for (const v of violations) hidden.set(v.message, { allergy: v.code !== "DIET_CONFLICT", count: (hidden.get(v.message)?.count ?? 0) + 1 });
         continue;
       }
       matches.push({
@@ -145,12 +147,23 @@ export function searchCatalogue(
 
   const compare = compareDishes(filters.sort);
   results.sort((a, b) => compare(a.matching_dishes[0]!, b.matching_dishes[0]!) || b.rating - a.rating);
-  const reasons = [...hidden].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([message]) => message);
+  // Allergies first: they matter more than diet when explaining a refusal.
+  const reasons = [...hidden].sort(([, a], [, b]) => Number(b.allergy) - Number(a.allergy) || b.count - a.count).slice(0, 3).map(([message]) => message);
   return {
     restaurants: results.slice(0, filters.limit ?? 5),
     hidden_unsafe: { count: hiddenCount, reasons },
     closed_matches: closed,
+    alternatives: results.length ? [] : findAlternatives(restaurants, dishes, user, filters),
   };
+}
+
+/** Drops the dish words, then the cuisine. Price, time, rating, diet and allergy limits always stay. */
+function findAlternatives(...[restaurants, dishes, user, filters]: Parameters<typeof searchCatalogue>): RestaurantMatch[] {
+  if (!filters.query && !filters.cuisine) return [];
+  const relaxed = { ...filters, query: undefined, cuisine: filters.query ? filters.cuisine : undefined, limit: 3 };
+  const found = searchCatalogue(restaurants, dishes, user, relaxed);
+  const matches = found.restaurants.length ? found.restaurants : found.alternatives;
+  return matches.map((match) => ({ ...match, matching_dishes: match.matching_dishes.slice(0, 2) }));
 }
 
 function compareDishes(sort: SearchFilters["sort"] = "rating") {
