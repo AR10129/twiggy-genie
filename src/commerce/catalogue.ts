@@ -1,6 +1,6 @@
 import { getDb } from "@/db";
 import { DELIVERY_RADIUS_KM, distanceKm, travelMinutes } from "./geo";
-import { dishViolations, normaliseAllergens, type Violation } from "./guardrails";
+import { dishViolations, KNOWN_ALLERGENS, normaliseAllergens, type Violation } from "./guardrails";
 import { TwiggyError, type Diet, type Dish, type Restaurant, type User } from "./types";
 
 // `description` is deliberately not selected. It is free text written by restaurants and some
@@ -61,15 +61,24 @@ interface ParsedQuery {
   veg: boolean;
   jain: boolean;
   spicy: boolean;
+  avoid: string[];
 }
 
 const FILLER = new Set(["a", "an", "the", "some", "something", "food", "dish", "dishes", "meal", "please", "and", "with", "from", "for", "me", "i", "want"]);
 const stem = (word: string) => (word.length > 3 ? word.replace(/s$/, "") : word);
 const words = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(stem);
 
-/** Splits "spicy veg biryani" into filters (spicy, veg) and words to match (biryani). */
+/** Splits "spicy veg biryani, gluten free" into filters (spicy, veg, avoid gluten) and words to match (biryani). */
 export function parseQuery(query = ""): ParsedQuery {
-  const text = query.toLowerCase().replace(/\bnon[\s-]?veg(etarian)?\b/g, " ");
+  const avoid: string[] = [];
+  const text = query.toLowerCase()
+    .replace(/\bnon[\s-]?veg(etarian)?\b/g, " ")
+    .replace(/\b(?:no|without)\s+((?:tree\s)?\w+)|\b((?:tree[\s-])?\w+)[\s-]free\b/g, (phrase, after, before) => {
+      const labels = normaliseAllergens([after ?? before]);
+      if (!labels.every((label) => (KNOWN_ALLERGENS as readonly string[]).includes(label))) return phrase;
+      avoid.push(...labels);
+      return " ";
+    });
   const all = words(text).filter((word) => !FILLER.has(word));
   const flags = { veg: ["veg", "vegetarian"], jain: ["jain"], spicy: ["spicy"] };
   return {
@@ -77,6 +86,7 @@ export function parseQuery(query = ""): ParsedQuery {
     veg: all.some((word) => flags.veg.includes(word)),
     jain: all.includes("jain"),
     spicy: all.includes("spicy"),
+    avoid,
   };
 }
 
@@ -88,7 +98,7 @@ export function searchCatalogue(
   filters: SearchFilters,
 ): SearchResult {
   const parsed = parseQuery(filters.query);
-  const allergens = normaliseAllergens([...user.allergens, ...(filters.exclude_allergens ?? [])]);
+  const allergens = normaliseAllergens([...user.allergens, ...(filters.exclude_allergens ?? []), ...parsed.avoid]);
   const cuisine = filters.cuisine ? words(filters.cuisine).join(" ") : null;
   const minSpice = filters.min_spice ?? (parsed.spicy ? 3 : 0);
   const byRestaurant = Map.groupBy(dishes, (dish) => dish.restaurant_id);

@@ -32,3 +32,21 @@ Real failures found while building, newest last. Results after the changes are i
 - **Seen:** timeouts and "could not reach its AI model".
 - **Cause:** the free Gemini tier allows 15 requests a minute and one order needs 5 or 6.
 - **Change:** `--rpm` paces the eval. In the app, Genie falls back to other models.
+
+## 6. "Jain food, gluten free" found nothing (intents 16 and 30, first full run: 34 of 40)
+
+- **Seen:** "Jain and gluten-free options are a bit tricky right now!" The city had plenty.
+- **Cause 1:** the search treated "gluten free" as words in a dish name, so nothing matched.
+- **Change 1:** `parseQuery()` turns "gluten free", "no peanuts" and "without dairy" into allergen filters. Unit tested.
+- **Cause 2:** recording tool inputs in the eval trace showed the model also guessing a cuisine ("North Indian") that nobody asked for.
+- **Change 2:** the `cuisine` field of `search_restaurants` now says to use it only when the user named one.
+
+## 7. Invented dishes with an empty cart (intent 18, "make it two")
+
+- **Seen:** it asked the right question but offered "Idli Vada", which it had never looked up.
+- **Change:** with no tool results, the prompt allows cuisines only, never dish names.
+
+## 8. A busy model hung instead of failing (intents 1, 19 and 27)
+
+- **Seen:** the main model returned "high demand", then the backup model did not answer until the request timed out.
+- **Change:** `withFallback()` gives each model 10 seconds to start answering, then moves on. Long answers are not cut off. Unit tested.

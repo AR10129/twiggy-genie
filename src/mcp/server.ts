@@ -82,7 +82,7 @@ export function createTwiggyServer(user: User): McpServer {
       "If nothing matches, tell the user why (hidden_unsafe lists dishes withheld for safety) and offer something from alternatives.",
     inputSchema: {
       query: z.string().max(120).optional().describe("Dish or restaurant words, e.g. 'chicken biryani'. Omit it when browsing by filters"),
-      cuisine: z.enum(["South Indian", "North Indian", "Chinese", "Street Food", "Healthy", "Seafood", "Biryani", "Desserts"]).optional(),
+      cuisine: z.enum(["South Indian", "North Indian", "Chinese", "Street Food", "Healthy", "Seafood", "Biryani", "Desserts"]).optional().describe("Only when the user named a cuisine. Do not guess one"),
       veg_only: z.boolean().optional(),
       max_price: z.number().positive().optional().describe("Highest price per dish in rupees. Defaults to the user's budget"),
       min_rating: z.number().min(0).max(5).optional(),

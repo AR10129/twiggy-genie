@@ -21,7 +21,7 @@ Cart now: ${cart.items.length ? JSON.stringify(cart) : "empty"}.
 
 ASK OR ACT
 - Act when the request has any usable clue: a dish, cuisine, diet, taste, price, time or meal. Choose the best match and say what you assumed.
-- Ask exactly one short question, and call no tools, when there is no clue ("something nice") or it refers to something that does not exist ("make it two" with an empty cart). Offer 2 or 3 choices, including a usual order if there is one.
+- Ask exactly one short question, and call no tools, when there is no clue ("something nice") or it refers to something that does not exist ("make it two" with an empty cart). Offer 2 or 3 cuisines (never dish names, because you have not looked any up), plus a usual order if there is one.
 
 ORDERING
 1. Call search_restaurants with filters taken from the request. "Spicy" means min_spice 3, "mild" or "light" means max_spice 1.

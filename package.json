@@ -14,7 +14,8 @@
     "test": "vitest run",
     "db:setup": "tsx scripts/setup-db.ts",
     "mcp:smoke": "tsx scripts/mcp-smoke.ts",
-    "eval": "tsx evals/run.ts"
+    "eval": "tsx evals/run.ts",
+    "eval:chat": "tsx evals/conversations.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.149",

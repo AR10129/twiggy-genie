@@ -46,8 +46,11 @@ it("asks twice above ₹2,000 or above budget, not at the limit", () => {
 });
 
 it("splits a query into words and filters", () => {
-  expect(parseQuery("something spicy veg biryanis")).toEqual({ tokens: ["biryani"], veg: true, jain: false, spicy: true });
+  expect(parseQuery("something spicy veg biryanis")).toEqual({ tokens: ["biryani"], veg: true, jain: false, spicy: true, avoid: [] });
   expect(parseQuery("non-veg biryani")).toMatchObject({ tokens: ["biryani"], veg: false });
+  expect(parseQuery("jain gluten free")).toMatchObject({ tokens: [], jain: true, avoid: ["gluten"] });
+  expect(parseQuery("dosa without dairy, no tree nuts")).toMatchObject({ tokens: ["dosa"], avoid: ["dairy", "tree_nut"] });
+  expect(parseQuery("sugar free")).toMatchObject({ tokens: ["sugar", "free"], avoid: [] });
 });
 
 it("computes distance and travel time", () => {

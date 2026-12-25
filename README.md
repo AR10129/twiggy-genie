@@ -51,6 +51,7 @@ npm run dev                  # http://localhost:3000
 | `npm test` | Unit and MCP protocol tests against an in-memory Postgres |
 | `npm run mcp:smoke` | Places and cancels an order through the running server with the official MCP client |
 | `npm run eval` | Runs all 40 sample intents end to end and updates the results below |
+| `npm run eval:chat` | Checks multi-turn edits, conditional yeses and Hinglish against the running app |
 
 `mcp:smoke` accepts a URL and `eval` accepts `--url`, so both can test the deployed app.
 
@@ -82,7 +83,23 @@ npm run dev                  # http://localhost:3000
 Each intent gets a fresh user. The runner talks to the app over HTTP, answers "yes" to previews, and judges carts and orders against the raw dataset files instead of the app's own guardrails.
 
 <!-- evals:start -->
-Not run yet. Run `npm run eval`.
+| Metric | Result |
+|---|---|
+| Task success | 37 of 40 (93%) |
+| Constraint violations | 0 |
+| Average tool calls per task | 2.4 |
+| Latency per reply | median 5.3 s, p95 13.7 s |
+| Cost per task | $0.00427 (13226 tokens in, 122 out) |
+| Model | gemini-3.5-flash-lite |
+| Run | 2026-12-25 16:56 UTC against http://localhost:3000 |
+
+6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
+
+Failures:
+
+- #11 "make it two" (Pune): Replied in Hinglish to English
+- #35 "a vegetarian dinner without dairy under 350" (Pune): Replied in Hinglish to English
+- #37 "jain food, gluten free" (Bengaluru): Never reached a preview
 <!-- evals:end -->
 
 What failed along the way, and what changed, is in [evals/FAILURES.md](evals/FAILURES.md).

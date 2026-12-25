@@ -66,3 +66,12 @@ it("falls back to the next model when one is rate limited", async () => {
   const model = withFallback([limited, new MockLanguageModelV4({ doGenerate: async () => answer })]);
   expect(await model.doGenerate({ prompt: [] })).toBe(answer);
 });
+
+it("moves on when a model hangs", async () => {
+  const hanging = new MockLanguageModelV4({
+    doGenerate: ({ abortSignal }) => new Promise((_, reject) => abortSignal!.addEventListener("abort", () => reject(abortSignal!.reason))),
+  });
+  const answer = { content: [], finishReason: { unified: "stop", raw: undefined }, usage: {} as never, warnings: [] } as never;
+  const model = withFallback([hanging, new MockLanguageModelV4({ doGenerate: async () => answer })], undefined, 20);
+  expect(await model.doGenerate({ prompt: [] })).toBe(answer);
+});
