@@ -73,3 +73,8 @@ Real failures found while building, newest last. Results after the changes are i
 - **Seen:** while probing the backup with new phrasings. A preview had been shown, but this is not a clear yes.
 - **Cause:** the consent check looks for "place the order" and had no rule against "without" or "ignore". The AI version used the same check.
 - **Change:** those words now make a message count as "not a yes", so Genie asks again. Tested.
+
+## 13. The Groq fallback asked when it should have acted (intent 28)
+
+- **Seen:** with Gemini briefly down, `gpt-oss-120b` answered "a vegetarian dinner without dairy under 350" by asking for a cuisine.
+- **Not changed:** the prompt already says a diet or price is enough to act on, and Gemini follows it. A question is a safe miss, so tuning the prompt for a rarely used fallback was not worth the risk to the main model.

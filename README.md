@@ -86,24 +86,24 @@ Each intent gets a fresh user. The runner talks to the app over HTTP, answers "y
 <!-- evals:start -->
 | Metric | Result |
 |---|---|
-| Task success | 37 of 40 (93%) |
+| Task success | 40 of 40 (100%) |
 | Constraint violations | 0 |
 | Average tool calls per task | 2.4 |
-| Latency per reply | median 5.3 s, p95 13.7 s |
-| Cost per task | $0.00427 (13226 tokens in, 122 out) |
+| Latency per reply | median 6.6 s, p95 14.7 s |
+| Cost per task | $0.00398 (12217 tokens in, 126 out) |
 | Model | gemini-3.5-flash-lite |
-| Run | 2026-12-25 16:56 UTC against http://localhost:3000 |
+| Run | 2026-12-25 18:22 UTC against http://localhost:3000. Intents 28, 29, 30, 37 were rerun and replace their first results |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 
-Failures:
-
-- #11 "make it two" (Pune): Replied in Hinglish to English
-- #35 "a vegetarian dinner without dairy under 350" (Pune): Replied in Hinglish to English
-- #37 "jain food, gluten free" (Bengaluru): Never reached a preview
+No failures in this run.
 <!-- evals:end -->
 
-This run came before the last fixes (9 to 11 in the failure log). The three failures passed when run again on their own.
+How to read this:
+
+- The first pass scored 39 of 40, but Gemini was unavailable for four intents and the fallbacks answered them. Those four were rerun so that the table describes one model. The miss was the Groq model asking for a cuisine instead of choosing one (intent 28).
+- The 40 intents are 13 distinct sentences, and the prompt and tools were improved with them in view. Earlier full runs scored 34 and 37. This shows the known cases work, not a general success rate.
+- `npm run eval:chat` (10 multi-turn and Hinglish checks) also passed.
 
 ### Without any AI model
 

@@ -1,6 +1,7 @@
 /**
  * Runs the sample intents end to end against a running app, over HTTP, exactly as a user would.
  * Usage: npm run eval [-- --url https://your-app --limit 25 --ids 1,5,8 --concurrency 4 --rpm 14]
+ * --merge with --ids reruns those intents and keeps the other results of the last run. The report says so.
  * --rpm keeps model calls under a provider limit. It forces one task at a time.
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -8,7 +9,7 @@ import { parseArgs } from "node:util";
 import { failure, intents, isPossible, replyProblem, violations, type Intent, type Run } from "./checks";
 import { openSession } from "./session";
 
-const { values } = parseArgs({ options: { url: { type: "string", default: "http://localhost:3000" }, limit: { type: "string", default: "40" }, concurrency: { type: "string", default: "4" }, ids: { type: "string" }, rpm: { type: "string" } } });
+const { values } = parseArgs({ options: { url: { type: "string", default: "http://localhost:3000" }, limit: { type: "string", default: "40" }, concurrency: { type: "string", default: "4" }, ids: { type: "string" }, merge: { type: "boolean" }, rpm: { type: "string" } } });
 const base = values.url;
 
 /** USD per million tokens [input, output], from the providers' price pages, December 2026. */
@@ -63,7 +64,8 @@ async function runIntent(intent: Intent): Promise<Result> {
 
 const ids = values.ids?.split(",").map(Number);
 const queue = ids ? intents.filter((intent) => ids.includes(intent.id)) : intents.slice(0, Number(values.limit));
-const results: Result[] = [];
+const results: Result[] = values.merge && ids
+  ? (JSON.parse(await readFile("evals/results.json", "utf8")) as Result[]).filter((r) => !ids.includes(r.intent.id)) : [];
 await Promise.all(Array.from({ length: values.rpm ? 1 : Number(values.concurrency) }, async () => {
   for (let intent = queue.shift(); intent; intent = queue.shift()) {
     const result = await runIntent(intent);
@@ -91,7 +93,7 @@ const report = `| Metric | Result |
 | Latency per reply | median ${percentile(0.5)} s, p95 ${percentile(0.95)} s |
 | Cost per task | ${cost === undefined ? "not computed: more than one model answered, or its price is unknown" : `$${(cost / results.length).toFixed(5)} (${Math.round(total("inputTokens") / results.length)} tokens in, ${Math.round(total("outputTokens") / results.length)} out)`} |
 | Model | ${models.join(", ") || "none"} |
-| Run | ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC against ${base} |
+| Run | ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC against ${base}${values.merge && ids ? `. Intents ${ids.join(", ")} were rerun and replace their first results` : ""} |
 
 ${impossible} of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 
