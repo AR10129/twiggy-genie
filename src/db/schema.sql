@@ -1,0 +1,91 @@
+CREATE TABLE IF NOT EXISTS users (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email         text UNIQUE NOT NULL,
+  password_hash text,                       -- null for eval users, who can never log in
+  name          text NOT NULL,
+  kind          text NOT NULL DEFAULT 'member' CHECK (kind IN ('member', 'eval')),
+  address       text NOT NULL,
+  city          text NOT NULL,
+  lat           double precision NOT NULL,
+  lng           double precision NOT NULL,
+  diet          text NOT NULL CHECK (diet IN ('veg', 'jain', 'eggetarian', 'nonveg')),
+  allergens     text[] NOT NULL DEFAULT '{}',
+  budget        integer CHECK (budget > 0),
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+-- Only SHA-256 hashes are stored, so a database leak does not leak usable tokens.
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  token_hash text PRIMARY KEY,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind       text NOT NULL CHECK (kind IN ('session', 'mcp')),
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS restaurants (
+  id text PRIMARY KEY, name text NOT NULL, city text NOT NULL, cuisine text NOT NULL,
+  description text NOT NULL,                -- UNTRUSTED: may contain prompt injections
+  lat double precision NOT NULL, lng double precision NOT NULL,
+  rating double precision NOT NULL, open_hours text NOT NULL,
+  is_open boolean NOT NULL, price_band integer NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dishes (
+  id text PRIMARY KEY, restaurant_id text NOT NULL REFERENCES restaurants(id),
+  name text NOT NULL, veg_type text NOT NULL CHECK (veg_type IN ('veg', 'egg', 'nonveg')),
+  jain_friendly boolean NOT NULL, spice_level integer NOT NULL, allergens text[] NOT NULL,
+  price integer NOT NULL CHECK (price > 0), prep_minutes integer NOT NULL, rating double precision NOT NULL
+);
+CREATE INDEX IF NOT EXISTS dishes_restaurant ON dishes (restaurant_id);
+
+-- One cart per user, one restaurant per cart.
+CREATE TABLE IF NOT EXISTS carts (
+  user_id         uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  restaurant_id   text REFERENCES restaurants(id),
+  avoid_allergens text[] NOT NULL DEFAULT '{}',  -- extra allergens for this order only
+  max_total       integer                         -- "keep it under 300"
+);
+CREATE TABLE IF NOT EXISTS cart_items (
+  user_id  uuid NOT NULL REFERENCES carts(user_id) ON DELETE CASCADE,
+  dish_id  text NOT NULL REFERENCES dishes(id),
+  quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 50),
+  PRIMARY KEY (user_id, dish_id)
+);
+
+CREATE TABLE IF NOT EXISTS confirmations (
+  id           text PRIMARY KEY,
+  user_id      uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  cart_hash    text NOT NULL,
+  stage        integer NOT NULL CHECK (stage IN (1, 2)),
+  needs_second boolean NOT NULL,
+  expires_at   timestamptz NOT NULL,
+  used_at      timestamptz
+);
+
+-- Status is not stored: it is derived from placed_at (see commerce/lifecycle.ts).
+CREATE TABLE IF NOT EXISTS orders (
+  id text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  restaurant_id text NOT NULL REFERENCES restaurants(id),
+  confirmation_id text UNIQUE NOT NULL REFERENCES confirmations(id),
+  total integer NOT NULL, prep_minutes integer NOT NULL, travel_minutes integer NOT NULL,
+  address text NOT NULL, placed_at timestamptz NOT NULL DEFAULT now(), cancelled_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS orders_user ON orders (user_id, placed_at DESC);
+CREATE TABLE IF NOT EXISTS order_items (
+  order_id text NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  dish_id text NOT NULL REFERENCES dishes(id), name text NOT NULL,
+  unit_price integer NOT NULL, quantity integer NOT NULL,
+  PRIMARY KEY (order_id, dish_id)
+);
+
+CREATE TABLE IF NOT EXISTS chats (
+  user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  messages jsonb NOT NULL DEFAULT '[]'
+);
+
+-- Fixed-window rate limits, shared by all server instances.
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key text NOT NULL, window_start timestamptz NOT NULL, hits integer NOT NULL,
+  PRIMARY KEY (key, window_start)
+);

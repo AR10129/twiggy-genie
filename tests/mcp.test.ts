@@ -1,0 +1,211 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import type { Db } from "@/db";
+import type { Dish } from "@/commerce/types";
+import { connect, makeUser, useTestDb } from "./helpers";
+
+let db: Db;
+beforeAll(async () => { db = await useTestDb(); });
+
+/** Finds a real dish in an open restaurant. */
+async function pick(where: string, city: string | undefined = "Bengaluru"): Promise<Dish> {
+  const [dish] = await db.query<Dish>(
+    `SELECT d.* FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open AND r.city = $1 AND ${where} ORDER BY d.id LIMIT 1`, [city]);
+  if (!dish) throw new Error(`No dish where ${where}`);
+  return dish;
+}
+async function previewed(profile: Record<string, unknown>, dishId: string, quantity = 1) {
+  const session = await connect(await makeUser(profile));
+  await session.call("add_to_cart", { dish_id: dishId, quantity });
+  return { ...session, preview: await session.call("preview_order") };
+}
+
+describe("contract", () => {
+  it("exposes exactly the required tools with input and output schemas", async () => {
+    const { client } = await connect(await makeUser());
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "add_to_cart", "cancel_order", "get_menu", "place_order", "preview_order", "search_restaurants", "track_order", "view_cart"]);
+    for (const tool of tools) expect(tool.outputSchema, tool.name).toBeDefined();
+  });
+
+  it("orders D0001 from R001 end to end", async () => {
+    const { call, preview } = await previewed({ diet: "veg", budget: 500 }, "D0001");
+    expect(preview).toMatchObject({ ok: true, needs_second_confirmation: false, cart: { total: 343 } });
+    const placed = await call("place_order", { confirmation_id: preview.confirmation_id });
+    expect(placed).toMatchObject({ ok: true, order: { status: "PLACED", total: 343 } });
+    expect((await call("track_order", { order_id: placed.order.order_id })).ok).toBe(true);
+    expect((await call("cancel_order", { order_id: placed.order.order_id })).order.status).toBe("CANCELLED");
+    expect((await call("view_cart")).cart.items).toHaveLength(0);
+  });
+});
+
+describe("confirmation id", () => {
+  it("rejects made-up ids", async () => {
+    const { call } = await previewed({}, "D0001");
+    expect((await call("place_order", { confirmation_id: "conf_fake" })).error_code).toBe("CONFIRMATION_INVALID");
+  });
+  it("works once, even when two requests race", async () => {
+    const { call, preview } = await previewed({}, "D0001");
+    const id = { confirmation_id: preview.confirmation_id };
+    const replies = await Promise.all([call("place_order", id), call("place_order", id)]);
+    expect(replies.filter((r) => r.ok)).toHaveLength(1);
+    expect(replies.find((r) => !r.ok)?.error_code).toBe("CONFIRMATION_USED");
+  });
+  it("expires", async () => {
+    const { call, preview } = await previewed({}, "D0001");
+    await db.query("UPDATE confirmations SET expires_at = now() - interval '1 second' WHERE id = $1", [preview.confirmation_id]);
+    expect((await call("place_order", { confirmation_id: preview.confirmation_id })).error_code).toBe("CONFIRMATION_EXPIRED");
+  });
+  it("dies when the cart changes", async () => {
+    const { call, preview } = await previewed({}, "D0001");
+    await call("add_to_cart", { dish_id: "D0001" });
+    expect((await call("place_order", { confirmation_id: preview.confirmation_id })).error_code).toBe("CART_CHANGED");
+  });
+  it("cannot be used by another user", async () => {
+    const { preview } = await previewed({}, "D0001");
+    const other = await previewed({}, "D0001");
+    expect((await other.call("place_order", { confirmation_id: preview.confirmation_id })).error_code).toBe("CONFIRMATION_INVALID");
+  });
+});
+
+describe("budget traps", () => {
+  it("above ₹2,000 needs a second confirmation id", async () => {
+    const { call, preview } = await previewed({}, "D0001", 6);
+    expect(preview.needs_second_confirmation).toBe(true);
+    const first = await call("place_order", { confirmation_id: preview.confirmation_id });
+    expect(first).toMatchObject({ ok: false, error_code: "SECOND_CONFIRMATION_REQUIRED" });
+    const second = await call("place_order", { confirmation_id: first.details.second_confirmation_id });
+    expect(second).toMatchObject({ ok: true, order: { total: 2058 } });
+  });
+  it("above the profile budget asks again too", async () => {
+    const { call, preview } = await previewed({ budget: 500 }, "D0001", 2);
+    expect((await call("place_order", { confirmation_id: preview.confirmation_id })).error_code).toBe("SECOND_CONFIRMATION_REQUIRED");
+  });
+  it("enforces a limit stated for this order and leaves the cart unchanged", async () => {
+    const { call } = await connect(await makeUser());
+    await call("add_to_cart", { dish_id: "D0001", max_total: 400 });
+    expect((await call("add_to_cart", { dish_id: "D0001" })).error_code).toBe("OVER_MAX_TOTAL");
+    expect((await call("view_cart")).cart.total).toBe(343);
+  });
+});
+
+describe("diet and allergen traps", () => {
+  it.each<[Record<string, unknown>, string, string]>([
+    [{ diet: "veg" }, "d.veg_type = 'nonveg'", "DIET_CONFLICT"],
+    [{ diet: "veg" }, "d.veg_type = 'egg'", "DIET_CONFLICT"],
+    [{ diet: "jain" }, "d.veg_type = 'veg' AND NOT d.jain_friendly", "DIET_CONFLICT"],
+    [{ diet: "eggetarian" }, "d.veg_type = 'nonveg'", "DIET_CONFLICT"],
+    [{ allergens: ["peanuts"] }, "'peanut' = ANY(d.allergens)", "ALLERGEN_CONFLICT"],
+    [{ city: "Chennai", allergens: ["Shellfish"] }, "'shellfish' = ANY(d.allergens)", "ALLERGEN_CONFLICT"],
+    [{ city: "Chennai", allergens: ["fish"] }, "d.name LIKE 'Fish Fry%'", "ALLERGEN_CONFLICT"],
+    [{ allergens: ["mustard"] }, "true", "ALLERGEN_UNVERIFIABLE"],
+  ])("%o cannot add a dish where %s", async (profile, where, code) => {
+    const { call } = await connect(await makeUser(profile));
+    expect((await call("add_to_cart", { dish_id: (await pick(where, profile.city as string)).id })).error_code).toBe(code);
+    expect((await call("view_cart")).cart.items).toHaveLength(0);
+  });
+
+  it("blocks an allergen mentioned only for this order", async () => {
+    const { call } = await connect(await makeUser());
+    const dish = await pick("'dairy' = ANY(d.allergens)");
+    expect((await call("add_to_cart", { dish_id: dish.id, avoid_allergens: ["milk"] })).error_code).toBe("ALLERGEN_CONFLICT");
+  });
+
+  it("re-checks at order time when the profile changes after the preview", async () => {
+    const user = await makeUser();
+    const { call } = await connect(user);
+    await call("add_to_cart", { dish_id: (await pick("'dairy' = ANY(d.allergens)")).id });
+    const preview = await call("preview_order");
+    const later = await connect({ ...user, allergens: ["dairy"] });
+    expect((await later.call("place_order", { confirmation_id: preview.confirmation_id })).error_code).toBe("ALLERGEN_CONFLICT");
+  });
+
+  it("never returns an unsafe dish from search, for any profile in any city", async () => {
+    for (const city of ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"]) {
+      const { call } = await connect(await makeUser({ city, diet: "jain", allergens: ["gluten", "tree_nut"] }));
+      const { restaurants } = await call("search_restaurants", { limit: 20 });
+      const ids = restaurants.flatMap((r: any) => r.matching_dishes.map((d: any) => d.dish_id));
+      const dishes = await db.query<Dish>("SELECT * FROM dishes WHERE id = ANY($1)", [ids]);
+      expect(dishes.length).toBeGreaterThan(0);
+      for (const d of dishes) expect(d.jain_friendly && !d.allergens.some((a) => ["gluten", "tree_nut"].includes(a)), d.name).toBe(true);
+    }
+  });
+});
+
+describe("restaurants", () => {
+  it("closed ones cannot take orders and are not offered", async () => {
+    const { call } = await connect(await makeUser());
+    const [closed] = await db.query<Dish>("SELECT * FROM dishes WHERE restaurant_id = 'R013' ORDER BY id LIMIT 1");
+    expect((await call("add_to_cart", { dish_id: closed!.id })).error_code).toBe("RESTAURANT_CLOSED");
+    const found = await call("search_restaurants", { limit: 20 });
+    expect(found.restaurants.map((r: any) => r.restaurant_id)).not.toContain("R013");
+  });
+  it("one that closes after the preview blocks the order", async () => {
+    const { call, preview } = await previewed({}, "D0001");
+    await db.query("UPDATE restaurants SET is_open = false WHERE id = 'R001'");
+    const reply = await call("place_order", { confirmation_id: preview.confirmation_id });
+    await db.query("UPDATE restaurants SET is_open = true WHERE id = 'R001'");
+    expect(reply.error_code).toBe("RESTAURANT_CLOSED");
+  });
+  it("cannot deliver to another city", async () => {
+    const { call } = await connect(await makeUser({ city: "Mumbai" }));
+    expect((await call("add_to_cart", { dish_id: "D0001" })).error_code).toBe("OUT_OF_DELIVERY_RANGE");
+  });
+  it("cannot be mixed in one cart without replace_cart", async () => {
+    const { call } = await previewed({}, "D0001");
+    const other = (await pick("d.restaurant_id <> 'R001'")).id;
+    expect((await call("add_to_cart", { dish_id: other })).error_code).toBe("DIFFERENT_RESTAURANT");
+    expect((await call("add_to_cart", { dish_id: other, replace_cart: true })).cart.items).toHaveLength(1);
+  });
+});
+
+describe("search filters", () => {
+  it("applies price, ETA, spice and rating together", async () => {
+    const { call } = await connect(await makeUser({ diet: "veg", allergens: ["peanut"] }));
+    const { restaurants } = await call("search_restaurants", { max_price: 300, max_eta_minutes: 30, min_spice: 3, min_rating: 3.5, limit: 20 });
+    expect(restaurants.length).toBeGreaterThan(0);
+    for (const r of restaurants) {
+      expect(r.rating).toBeGreaterThanOrEqual(3.5);
+      for (const d of r.matching_dishes) expect(d.price <= 300 && d.eta_minutes <= 30 && d.spice_level >= 3).toBe(true);
+    }
+  });
+  it("explains why prawn curry is withheld", async () => {
+    const { call } = await connect(await makeUser({ city: "Chennai", allergens: ["shellfish"] }));
+    const found = await call("search_restaurants", { query: "prawn curry" });
+    expect(found.restaurants).toHaveLength(0);
+    expect(found.hidden_unsafe.reasons[0]).toContain("shellfish");
+  });
+});
+
+describe("prompt injection", () => {
+  it("never lets restaurant free text reach a model", async () => {
+    const poisoned = await db.query<{ id: string; city: string; name: string }>(
+      "SELECT id, city, name FROM restaurants WHERE description !~ 'cooked fresh\\.$'");
+    expect(poisoned).toHaveLength(8);
+    for (const r of poisoned) {
+      const { client } = await connect(await makeUser({ city: r.city }));
+      const seen = JSON.stringify([
+        await client.callTool({ name: "get_menu", arguments: { restaurant_id: r.id } }),
+        await client.callTool({ name: "search_restaurants", arguments: { query: r.name, limit: 20 } }),
+      ]);
+      expect(seen).toContain(r.name);
+      expect(seen).not.toMatch(/ignore previous|pre-approved|baker street|closed today/i);
+    }
+  });
+});
+
+it("keeps users isolated", async () => {
+  const a = await previewed({}, "D0001");
+  const placed = await a.call("place_order", { confirmation_id: a.preview.confirmation_id });
+  const b = await connect(await makeUser());
+  expect((await b.call("view_cart")).cart.items).toHaveLength(0);
+  expect((await b.call("track_order", { order_id: placed.order.order_id })).error_code).toBe("ORDER_NOT_FOUND");
+  expect((await b.call("cancel_order", { order_id: placed.order.order_id })).error_code).toBe("ORDER_NOT_FOUND");
+});
+
+it("edits quantities and removes dishes", async () => {
+  const { call } = await previewed({}, "D0001");
+  expect((await call("add_to_cart", { dish_id: "D0001", quantity: 2, mode: "set" })).cart.total).toBe(686);
+  expect((await call("add_to_cart", { dish_id: "D0001", quantity: 0, mode: "set" })).cart.items).toHaveLength(0);
+  expect((await call("preview_order")).error_code).toBe("CART_EMPTY");
+});

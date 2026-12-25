@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { parseQuery } from "@/commerce/catalogue";
+import { distanceKm, resolveCity, travelMinutes } from "@/commerce/geo";
+import { dietAllows, dishAllergens, dishViolations, normaliseAllergens, secondConfirmationReasons } from "@/commerce/guardrails";
+import { canCancel, minutesLeft, statusAt } from "@/commerce/lifecycle";
+import type { Dish } from "@/commerce/types";
+
+const dish = (over: Partial<Dish> = {}): Dish => ({
+  id: "D1", restaurant_id: "R1", name: "Idli", veg_type: "veg", jain_friendly: true, spice_level: 1,
+  allergens: [], price: 100, prep_minutes: 10, rating: 4, ...over,
+});
+
+describe("diet", () => {
+  it.each([
+    ["veg", "veg", false, true], ["veg", "egg", false, false], ["veg", "nonveg", false, false],
+    ["jain", "veg", true, true], ["jain", "veg", false, false], ["jain", "egg", true, false],
+    ["eggetarian", "egg", false, true], ["eggetarian", "nonveg", false, false],
+    ["nonveg", "nonveg", false, true], ["nonveg", "veg", false, true],
+  ] as const)("%s user, %s dish (jain friendly: %s) -> %s", (diet, veg_type, jain_friendly, allowed) => {
+    expect(dietAllows(diet, { veg_type, jain_friendly })).toBe(allowed);
+  });
+});
+
+describe("allergens", () => {
+  it("maps everyday words to dataset labels", () => {
+    expect(normaliseAllergens(["Peanuts", "tree nuts", " MILK ", "none", ""])).toEqual(["dairy", "peanut", "tree_nut"]);
+    expect(normaliseAllergens(["nuts"])).toEqual(["peanut", "tree_nut"]);
+  });
+  it("knows Fish Fry contains fish although the dataset does not say so", () => {
+    expect(dishAllergens({ name: "Fish Fry (Large)", allergens: [] })).toContain("fish");
+  });
+  it("fails closed on an allergen the menus never label", () => {
+    expect(dishViolations(dish(), "veg", ["mustard"])[0]?.code).toBe("ALLERGEN_UNVERIFIABLE");
+  });
+  it("reports every reason", () => {
+    const codes = dishViolations(dish({ veg_type: "nonveg", allergens: ["shellfish"] }), "veg", ["shellfish"]).map((v) => v.code);
+    expect(codes).toEqual(["DIET_CONFLICT", "ALLERGEN_CONFLICT"]);
+  });
+});
+
+it("asks twice above ₹2,000 or above budget, not at the limit", () => {
+  expect(secondConfirmationReasons(2000, null)).toHaveLength(0);
+  expect(secondConfirmationReasons(2001, null)).toHaveLength(1);
+  expect(secondConfirmationReasons(500, 500)).toHaveLength(0);
+  expect(secondConfirmationReasons(501, 500)).toHaveLength(1);
+});
+
+it("splits a query into words and filters", () => {
+  expect(parseQuery("something spicy veg biryanis")).toEqual({ tokens: ["biryani"], veg: true, jain: false, spicy: true });
+  expect(parseQuery("non-veg biryani")).toMatchObject({ tokens: ["biryani"], veg: false });
+});
+
+it("computes distance and travel time", () => {
+  const a = { lat: 12.97, lng: 77.59 };
+  const b = { lat: 13.06, lng: 77.59 }; // 0.09 degrees of latitude is about 10 km
+  expect(distanceKm(a, b)).toBeCloseTo(10, 0);
+  expect(travelMinutes(a, b)).toBe(Math.ceil((distanceKm(a, b) / 25) * 60));
+  expect(resolveCity("bangalore")).toBe("Bengaluru");
+  expect(resolveCity("Atlantis")).toBeNull();
+});
+
+describe("order lifecycle", () => {
+  const start = new Date("2026-12-26T10:00:00Z");
+  const order = { placed_at: start, cancelled_at: null, prep_minutes: 20, travel_minutes: 10 };
+  const after = (simulated: number) => new Date(start.getTime() + (simulated * 60_000) / 10);
+  it.each([[0, "PLACED"], [1, "ACCEPTED"], [2, "PREPARING"], [19, "PREPARING"], [20, "OUT_FOR_DELIVERY"], [30, "DELIVERED"], [999, "DELIVERED"]])(
+    "after %i simulated minutes it is %s", (minutes, status) => expect(statusAt(order, after(minutes))).toBe(status),
+  );
+  it("counts down and stops at zero", () => {
+    expect(minutesLeft(order, after(10))).toBe(20);
+    expect(minutesLeft(order, after(500))).toBe(0);
+  });
+  it("cannot be cancelled once the rider has the food", () => {
+    expect(canCancel("PREPARING")).toBe(true);
+    expect(canCancel("OUT_FOR_DELIVERY")).toBe(false);
+  });
+});
