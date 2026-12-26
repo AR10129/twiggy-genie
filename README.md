@@ -139,7 +139,7 @@ What failed along the way, and what changed, is in [evals/FAILURES.md](evals/FAI
 
 | Where | How AI was used | How it was checked |
 |---|---|---|
-| Code | Written with Claude Code from the brief | Type checks, 160+ automated tests, a real MCP client |
+| Code | Written with Claude Code from the brief | Type checks, 190+ automated tests, a real MCP client |
 | Dataset review | Claude Code profiled the data and found unlabelled fish, 8 poisoned descriptions and impossible intents | Each finding became a test or an eval rule |
 | Eval checker | The first version passed any safe dish, so "chicken biryani" was satisfied by paneer biryani | Tightened to compare the cart with the request |
 | Genie at runtime | Understands requests, picks from ranked dishes, writes replies that code cannot | Every action goes through the coded rules |
