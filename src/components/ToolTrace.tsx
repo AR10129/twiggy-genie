@@ -13,7 +13,7 @@ const LABELS: Record<string, [doing: string, done: string]> = {
 };
 
 /** Tool messages also carry instructions for the AI. People do not need to read those. */
-const forPeople = (message: string) => toYou(message.replace(/ ?(Show this preview[^.]*\.|Tell the user\.)/g, ""));
+const forPeople = (message: string) => toYou(message.replace(/ ?(Show this preview[^.]*\.|Tell the user\.|Call preview_order[^.]*\.)/g, ""));
 
 /** One tool call as a readable line. Expand it for the exact input and output. */
 export function ToolTrace({ part }: { part: DynamicToolUIPart }) {
@@ -24,7 +24,7 @@ export function ToolTrace({ part }: { part: DynamicToolUIPart }) {
   return (
     <details className={`trace${failed ? " refused" : ""}`}>
       <summary>
-        <span className="mark" aria-hidden>{failed ? "!" : finished ? "✓" : "…"}</span>
+        <span className="sign" aria-hidden>{failed ? "!" : finished ? "✓" : "…"}</span>
         <span>{failed ? `${doing}: stopped` : finished ? done : doing}</span>
         {output?.message && <span className="muted">{forPeople(output.message)}</span>}
       </summary>

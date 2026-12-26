@@ -124,6 +124,7 @@ export async function placeOrder(user: User, confirmationId: string): Promise<Pl
   });
 }
 
+type OrderItem = OrderView["items"][number];
 type OrderRow = OrderTiming & { id: string; restaurant: string; total: number; address: string };
 
 async function loadOrder(q: Queryable, user: User, orderId: string, lock = false): Promise<OrderView> {
@@ -134,9 +135,13 @@ async function loadOrder(q: Queryable, user: User, orderId: string, lock = false
   );
   // Same answer for "does not exist" and "belongs to someone else", so ids cannot be probed.
   if (!row) throw new TwiggyError("ORDER_NOT_FOUND", `No order with id ${orderId}.`);
-  const items = await q.query<OrderView["items"][number]>(
+  const items = await q.query<OrderItem>(
     "SELECT dish_id, name, quantity, unit_price FROM order_items WHERE order_id = $1 ORDER BY dish_id", [orderId],
   );
+  return toView(row, items);
+}
+
+function toView(row: OrderRow, items: OrderItem[]): OrderView {
   const status = statusAt(row);
   return {
     order_id: row.id, restaurant: row.restaurant, items, total: row.total, status,
@@ -144,6 +149,21 @@ async function loadOrder(q: Queryable, user: User, orderId: string, lock = false
     placed_at: row.placed_at.toISOString(),
     timeline: timeline(row).map((step) => ({ status: step.status, at: step.at.toISOString() })),
   };
+}
+
+/** The user's latest orders, newest first. */
+export async function listOrders(user: User): Promise<OrderView[]> {
+  const db = await getDb();
+  const rows = await db.query<OrderRow>(
+    `SELECT o.*, r.name AS restaurant FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+     WHERE o.user_id = $1 ORDER BY o.placed_at DESC LIMIT 20`,
+    [user.id],
+  );
+  const items = await db.query<OrderItem & { order_id: string }>(
+    "SELECT order_id, dish_id, name, quantity, unit_price FROM order_items WHERE order_id = ANY($1) ORDER BY dish_id",
+    [rows.map((row) => row.id)],
+  );
+  return rows.map((row) => toView(row, items.filter((item) => item.order_id === row.id).map(({ order_id: _, ...item }) => item)));
 }
 
 /** Without an id, tracks the user's most recent order. */

@@ -35,7 +35,7 @@ This creates a fresh user and returns `{"token":"..."}`. Send it to `https://twi
 
 ## Test logins
 
-- **Try it as a guest** on the home page creates a private sample account in one click.
+- **Try it as a guest** on the home page creates a private sample account in one click. Typing a request there does the same and sends it.
 - Or log in as `test@twiggy.example` with password `genie-test-login`. This account is shared.
 
 ## Run it locally
@@ -76,6 +76,8 @@ npm run dev                  # http://localhost:3000
 | G1 | Streaming replies with an expandable tool trace | Done |
 | G2 | Remembers usual orders | Done |
 | G3 | Live order tracking in the chat (SSE) | Done |
+| Extra | Order slip beside the chat: one line per diet, allergy and budget rule, checked on the server | Done |
+| Extra | Menu page with only the dishes a user can eat, and an Orders page with "Order again" | Done |
 | Extra | Simple steps ("yes", "make it two", "my usual") answered by code, without AI | Done |
 | Extra | Names dishes from other cuisines next to its pick, one tap to swap | Done |
 | Extra | Real photos of all 46 dishes, openly licensed and credited at `/credits` | Done |
@@ -124,10 +126,10 @@ If every AI model is unavailable, Genie answers with a rule-based backup (`src/a
 | Constraint violations | 0 |
 | Average tool calls per task | 2.1 |
 | Average AI calls per task | 0.0. Code answers the other steps |
-| Latency per reply | median 0.1 s, p95 0.1 s |
+| Latency per reply | median 0.0 s, p95 0.1 s |
 | Cost per task | $0.00000 (0 tokens in, 0 out) |
 | Model | backup |
-| Run | 2026-12-26 10:48 UTC against http://localhost:3000 |
+| Run | 2026-12-26 13:07 UTC against http://localhost:3000 |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 

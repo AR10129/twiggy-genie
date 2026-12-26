@@ -1,19 +1,11 @@
 import { z } from "zod";
 import { route } from "@/app/api/http";
 import { requireUser } from "@/app/api/session";
-import { placeOrder, trackOrder } from "@/commerce/orders";
-import { TwiggyError } from "@/commerce/types";
+import { listOrders, placeOrder } from "@/commerce/orders";
 
-/** The most recent order, or null. */
+/** The latest orders, newest first. */
 export const GET = (request: Request) =>
-  route(async () => {
-    const user = await requireUser(request);
-    const order = await trackOrder(user).catch((error) => {
-      if (error instanceof TwiggyError && error.code === "NO_ORDERS") return null;
-      throw error;
-    });
-    return Response.json({ order });
-  });
+  route(async () => Response.json({ orders: await listOrders(await requireUser(request)) }));
 
 export const POST = (request: Request) =>
   route(async () => {

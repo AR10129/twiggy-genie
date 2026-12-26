@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { POST } from "@/app/mcp/route";
 import { issueToken } from "@/auth/users";
 import type { Db } from "@/db";
+import { listOrders } from "@/commerce/orders";
 import type { Dish } from "@/commerce/types";
 import { connect, makeUser, useTestDb } from "./helpers";
 
@@ -306,4 +307,22 @@ it("lets a user with an allergy no menu labels order, after a warning and two ye
   const once = await call("place_order", { confirmation_id: preview.confirmation_id });
   expect(once.error_code).toBe("SECOND_CONFIRMATION_REQUIRED");
   expect((await call("place_order", { confirmation_id: once.details.second_confirmation_id })).ok).toBe(true);
+});
+
+describe("order history", () => {
+  it("lists only the user's own orders, newest first, with their dishes", async () => {
+    const dish = await pick("d.veg_type = 'veg' AND d.price < 300");
+    const user = await makeUser();
+    const session = await connect(user);
+    const ids: string[] = [];
+    for (const quantity of [1, 2]) {
+      await session.call("add_to_cart", { dish_id: dish.id, quantity });
+      const { confirmation_id } = await session.call("preview_order");
+      ids.unshift((await session.call("place_order", { confirmation_id })).order.order_id);
+    }
+    const orders = await listOrders(user);
+    expect(orders.map((order) => order.order_id)).toEqual(ids);
+    expect(orders[0]!.items).toEqual([{ dish_id: dish.id, name: dish.name, quantity: 2, unit_price: dish.price }]);
+    expect(await listOrders(await makeUser())).toEqual([]);
+  });
 });

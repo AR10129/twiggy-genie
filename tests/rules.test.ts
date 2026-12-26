@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { baseName } from "@/agent/options";
 import credits from "@/components/photo-credits.json";
+import { checkCart } from "@/commerce/cart";
 import { parseQuery } from "@/commerce/catalogue";
 import { distanceKm, resolveCity, travelMinutes } from "@/commerce/geo";
 import { dietAllows, dishAllergens, dishViolations, normaliseAllergens, secondConfirmationReasons } from "@/commerce/guardrails";
@@ -93,4 +94,24 @@ describe("order lifecycle", () => {
 it("has a photo and a credit for every dish in the dataset", () => {
   const slugs = [...new Set(dishes.map((d) => baseName(d.name).toLowerCase().replaceAll(" ", "-")))];
   expect(slugs.filter((slug) => !existsSync(`public/dishes/${slug}.webp`) || !(slug in credits))).toEqual([]);
+});
+
+describe("order slip checks", () => {
+  const cart = (dishes: Dish[], max_total: number | null = null) =>
+    ({ dishes: dishes.map((d) => ({ ...d, quantity: 1 })), view: { total: dishes.reduce((sum, d) => sum + d.price, 0), max_total, avoid_allergens: ["dairy"] } }) as unknown as Parameters<typeof checkCart>[1];
+  const user = { diet: "veg", allergens: ["peanut", "mustard"], budget: 150 } as const;
+
+  it("shows one line per rule, and never clears an allergen menus do not label", () => {
+    expect(checkCart({ ...user, allergens: [...user.allergens] }, cart([dish()], 300))).toEqual([
+      { label: "Vegetarian", status: "ok" }, { label: "No peanut", status: "ok" }, { label: "No mustard", status: "ask" },
+      { label: "No dairy", status: "ok" }, { label: "Under ₹300", status: "ok" }, { label: "Budget ₹150", status: "ok" },
+    ]);
+  });
+  it("turns a line to no when the cart stops fitting, for example after a profile change", () => {
+    const checks = checkCart({ ...user, allergens: ["peanut"] }, cart([dish({ allergens: ["peanut", "dairy"] }), dish({ veg_type: "egg" })], 120));
+    expect(checks.map((c) => c.status)).toEqual(["no", "no", "no", "no", "ask"]);
+  });
+  it("is empty for an empty cart", () => {
+    expect(checkCart({ ...user, allergens: [] }, cart([]))).toEqual([]);
+  });
 });

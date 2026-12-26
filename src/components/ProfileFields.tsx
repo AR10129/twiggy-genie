@@ -33,7 +33,7 @@ export function ProfileFields({ user }: { user?: Profile }) {
           ))}
         </div>
         <input name="other" aria-label="Other allergies" placeholder="Others, separated by commas" defaultValue={user?.allergens.filter((a) => !known.includes(a)).join(", ")} />
-        <small>Menus only label the eight above. For anything else Genie refuses dishes it cannot verify.</small>
+        <small>Menus only label the eight above. For anything else, Genie warns you and asks twice before ordering.</small>
       </fieldset>
     </>
   );

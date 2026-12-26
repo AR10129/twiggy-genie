@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { getDb, type Queryable } from "@/db";
 import { DELIVERY_RADIUS_KM, distanceKm, travelMinutes } from "./geo";
-import { dishViolations, normaliseAllergens } from "./guardrails";
+import { dishViolations, normaliseAllergens, unlabelled } from "./guardrails";
 import { TwiggyError, type Dish, type Restaurant, type User } from "./types";
 
 export interface CartLine {
@@ -68,6 +68,35 @@ export async function loadCart(q: Queryable, user: User): Promise<LoadedCart> {
 
 export async function viewCart(user: User): Promise<CartView> {
   return (await loadCart(await getDb(), user)).view;
+}
+
+export interface CartCheck {
+  label: string;
+  /** "ask" means code cannot clear it alone, so the order needs a second yes. */
+  status: "ok" | "ask" | "no";
+}
+
+const DIET_LABEL = { veg: "Vegetarian", jain: "Jain", eggetarian: "Eggetarian" };
+
+/** Each of the user's rules and whether this cart meets it, for the order slip. Uses the same guardrails that stop an order. */
+export function checkCart(user: Pick<User, "diet" | "allergens" | "budget">, { view, dishes }: Pick<LoadedCart, "view" | "dishes">): CartCheck[] {
+  if (dishes.length === 0) return [];
+  const breaks = (diet: User["diet"], allergens: string[]) => dishes.some((dish) => dishViolations(dish, diet, allergens).length > 0);
+  const checks: CartCheck[] = [];
+  if (user.diet !== "nonveg") checks.push({ label: DIET_LABEL[user.diet], status: breaks(user.diet, []) ? "no" : "ok" });
+  for (const allergen of new Set([...user.allergens, ...view.avoid_allergens])) {
+    const status = unlabelled([allergen]).length ? "ask" : breaks("nonveg", [allergen]) ? "no" : "ok";
+    checks.push({ label: `No ${allergen.replaceAll("_", " ")}`, status });
+  }
+  if (view.max_total !== null) checks.push({ label: `Under ₹${view.max_total}`, status: view.total > view.max_total ? "no" : "ok" });
+  if (user.budget !== null) checks.push({ label: `Budget ₹${user.budget}`, status: view.total > user.budget ? "ask" : "ok" });
+  return checks;
+}
+
+/** The cart as the web page shows it. */
+export async function viewCartWithChecks(user: User): Promise<{ cart: CartView; checks: CartCheck[] }> {
+  const cart = await loadCart(await getDb(), user);
+  return { cart: cart.view, checks: checkCart(user, cart) };
 }
 
 /** Re-checks every rule. Runs when the cart changes, at preview, and again when the order is placed. */

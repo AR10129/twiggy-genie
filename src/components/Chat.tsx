@@ -2,11 +2,11 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type DynamicToolUIPart } from "ai";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 import type { GenieMessage } from "@/agent/genie";
 import type { RestaurantMatch } from "@/commerce/catalogue";
 import { BACKUP } from "@/agent/backup/name";
-import { offersFrom, offersNamed, type Offer } from "@/agent/options";
+import { offersFrom, offersNamed, swapText, type Offer } from "@/agent/options";
 import { api, type OrderView, type Profile } from "./api";
 import { DishCards } from "./DishCards";
 import { DishPhoto } from "./DishPhoto";
@@ -58,12 +58,29 @@ function cravings(diet: Profile["diet"]) {
   ];
 }
 
+const POSITIONS = ["first", "second", "third"];
+/** Short replies are set in Genie's own handwriting-like serif. Lists and previews stay easy to scan. */
+const isShort = (value: string) => value.length < 170 && !value.includes("\n");
+
 /** Bold is the only formatting Genie needs. Everything else stays plain text, so nothing can inject HTML. */
 function Rich({ children }: { children: string }) {
-  return <p>{children.replace(/^- /gm, "• ").split(/\*\*(.+?)\*\*/g).map((s, i) => (i % 2 ? <b key={i}>{s}</b> : <Fragment key={i}>{s}</Fragment>))}</p>;
+  return <p className={isShort(children) ? "voice" : undefined}>{children.replace(/^- /gm, "• ").split(/\*\*(.+?)\*\*/g).map((s, i) => (i % 2 ? <b key={i}>{s}</b> : <Fragment key={i}>{s}</Fragment>))}</p>;
 }
 
-export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () => void }) {
+export type ChatState = "idle" | "busy" | "waiting";
+
+interface Props {
+  user: Profile;
+  hidden: boolean;
+  /** Typed before logging in, and sent once the guest account exists. */
+  firstMessage?: string;
+  /** Lets the order slip speak through the chat. */
+  sendRef: RefObject<(message: string) => void>;
+  onState: (state: ChatState) => void;
+  onCartChange: () => void;
+}
+
+export function Chat({ user, hidden, firstMessage, sendRef, onState, onCartChange }: Props) {
   const [input, setInput] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -82,9 +99,21 @@ export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () =
   }
   const voice = useVoice(send);
 
+  const state: ChatState = busy ? "busy" : awaitsConfirmation(last) ? "waiting" : "idle";
+  useEffect(() => { sendRef.current = send; });
+  useEffect(() => onState(state), [state, onState]);
+
+  const unsent = useRef(firstMessage);
   useEffect(() => {
-    api<{ messages: GenieMessage[] }>("/api/chat").then((r) => setMessages(r.messages), () => {});
-  }, [setMessages]);
+    let current = true;
+    api<{ messages: GenieMessage[] }>("/api/chat").then((r) => {
+      if (!current) return;
+      setMessages(r.messages);
+      if (unsent.current) void sendMessage({ text: unsent.current });
+      unsent.current = undefined;
+    }, () => {});
+    return () => { current = false; };
+  }, [setMessages, sendMessage]);
 
   // Refresh the cart as each tool finishes, so the panel stays live while Genie is still talking.
   const finishedTools = toolParts(last).filter((part) => part.state === "output-available").length;
@@ -93,8 +122,10 @@ export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () =
   }, [finishedTools, last?.id, onCartChange]);
 
   useEffect(() => {
+    if (hidden) return;
     if (messages.length) bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages, status]);
+    else bottom.current?.parentElement?.scrollTo(0, 0);
+  }, [messages, status, hidden]);
 
   const suggestions = [
     "Something spicy under ₹300 in 30 minutes",
@@ -103,18 +134,18 @@ export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () =
   ];
 
   return (
-    <section className="chat" aria-label="Chat with Genie">
+    <section className="chat" aria-label="Chat with Genie" hidden={hidden}>
       <div className="messages">
         {messages.length === 0 && (
           <div className="welcome">
-            <h1>What are you in the mood for, {user.name.split(" ")[0]}?</h1>
+            <h1>Hungry?<br />Bolo na.</h1>
+            <p className="voice">Genie writes it down.</p>
+            <div className="chips">{suggestions.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>
             <ul className="cravings">
               {cravings(user.diet).map(({ label, dish }) => (
-                <li key={label}><button onClick={() => send(`Show me ${label.toLowerCase()}`)}><DishPhoto dish={dish} />{label}</button></li>
+                <li key={label}><button onClick={() => send(`Show me ${label.toLowerCase()}`)}><span className="arch"><DishPhoto dish={dish} /></span>{label}</button></li>
               ))}
             </ul>
-            <p className="muted">Or say it your way:</p>
-            <div className="suggestions">{suggestions.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>
           </div>
         )}
         {messages.map((message) => {
@@ -132,15 +163,20 @@ export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () =
                 </Fragment>
               );
             })}
-            {offers.length > 0 && <DishCards offers={offers} pickedId={pickedId} onChoose={message === last && !busy ? send : undefined} />}
+            {offers.length > 0 && <DishCards offers={offers} action={(offer, i) => {
+              if (offer.dish_id === pickedId) return <span className="tag">Genie’s pick</span>;
+              // Older options no longer apply. A tap sends a sentence that code understands without AI.
+              if (message !== last || busy) return null;
+              return <button className="ghost" aria-label={`Choose ${offer.name}`} onClick={() => send(pickedId ? swapText(offer) : `The ${POSITIONS[i]} one`)}>Choose this</button>;
+            }} />}
             {message.metadata?.models?.includes(BACKUP) && <p className="note">The AI is busy or has reached its daily limit, so Genie answered with simple rules. All safety checks still apply.</p>}
           </article>
           );
         })}
         {busy && <p className="thinking" role="status">Genie is on it…</p>}
-        {!busy && awaitsConfirmation(last) && (
+        {state === "waiting" && (
           <div className="confirm">
-            <button className="primary" onClick={() => send("Yes, place the order")}>Yes, place the order</button>
+            <button className="primary" onClick={() => send("Yes, place the order")}>Yes, place it</button>
             <button className="ghost" onClick={() => field.current?.focus()}>Change something</button>
           </div>
         )}
@@ -150,7 +186,7 @@ export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () =
       {voice.error && <p className="error" role="alert">{voice.error}</p>}
       <form className="composer" onSubmit={(event) => { event.preventDefault(); send(input); }}>
         <input ref={field} value={input} maxLength={1000} onChange={(e) => setInput(e.target.value)} aria-label="Message Genie"
-          placeholder={voice.listening ? "Listening…" : "Ask for food, change the cart, or track an order"} />
+          placeholder={voice.listening ? "Listening…" : "What do you want?"} />
         {voice.supported && <button type="button" className="ghost" aria-pressed={voice.listening} onClick={voice.toggleListening} disabled={busy}>{voice.listening ? "Stop" : "Speak"}</button>}
         <button className="primary" disabled={busy || !input.trim()}>Send</button>
       </form>

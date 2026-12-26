@@ -6,6 +6,8 @@ import { api, errorText, type OrderView } from "./api";
 
 const STEPS = [["PLACED", "Placed"], ["ACCEPTED", "Accepted"], ["PREPARING", "Preparing"], ["OUT_FOR_DELIVERY", "On the way"], ["DELIVERED", "Delivered"]] as const;
 
+const HEADLINE = { PLACED: "Likh liya.", ACCEPTED: "Likh liya.", PREPARING: "Ban raha hai.", OUT_FOR_DELIVERY: "Aa raha hai.", DELIVERED: "Aa gaya!", CANCELLED: "Cancelled." };
+
 /** Live order card inside the chat. The server pushes changes over SSE. */
 export function OrderTracker({ initial }: { initial: OrderView }) {
   const [order, setOrder] = useState(initial);
@@ -31,17 +33,25 @@ export function OrderTracker({ initial }: { initial: OrderView }) {
   return (
     <div className="tracker" aria-live="polite">
       <div className="tracker-head">
-        {order.items.slice(0, 3).map((item) => <DishPhoto key={item.dish_id} dish={item.name} />)}
-        <p><b>{order.restaurant}</b> · ₹{order.total}<br /><span className="muted">{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</span></p>
+        <h2>{HEADLINE[order.status]}</h2>
+        <p className="voice">{order.status === "CANCELLED" ? "This order is off." : order.status === "DELIVERED" ? "Enjoy your meal." : `About ${order.minutes_left} min left.`}</p>
       </div>
-      {order.status === "CANCELLED" ? <p>This order was cancelled.</p> : (
-        <>
-          <ol>{STEPS.map(([status, label], i) => <li key={status} className={i <= current ? "on" : ""} aria-current={i === current ? "step" : undefined}>{label}</li>)}</ol>
-          <p className="muted">{order.status === "DELIVERED" ? "Enjoy your meal!" : `About ${order.minutes_left} min left`}</p>
-        </>
-      )}
-      {["PLACED", "ACCEPTED", "PREPARING"].includes(order.status) && <button className="link" onClick={cancel}>Cancel order</button>}
-      {error && <p className="error" role="alert">{error}</p>}
+      <DishPhoto dish={order.items[0]!.name} />
+      <div className="slip">
+        <h3 className="dish-name">{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</h3>
+        <p className="row"><span>{order.restaurant}</span><span>₹{order.total}</span></p>
+        {order.status !== "CANCELLED" && (
+          <>
+            <hr />
+            <ol>{STEPS.map(([status, label], i) => {
+              const finished = i < current || order.status === "DELIVERED";
+              return <li key={status} className="row" aria-current={i === current ? "step" : undefined}><span>{label}</span><span className={finished ? "mark ok" : undefined}>{finished ? "Done" : i === current ? "Now" : "Next"}</span></li>;
+            })}</ol>
+          </>
+        )}
+        {["PLACED", "ACCEPTED", "PREPARING"].includes(order.status) && <button className="link" onClick={cancel}>Cancel order</button>}
+        {error && <p className="error" role="alert">{error}</p>}
+      </div>
     </div>
   );
 }
