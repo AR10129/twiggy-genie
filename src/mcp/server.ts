@@ -235,8 +235,8 @@ export function createTwiggyServer(user: User): McpServer {
     title: "Place the order",
     description:
       "Orders the previewed cart. Requires the confirmation_id from preview_order and the user's explicit yes. " +
-      "Above ₹2,000 or the user's budget it returns SECOND_CONFIRMATION_REQUIRED: ask the user again, then call it with second_confirmation_id.",
-    inputSchema: { confirmation_id: z.string().describe("From preview_order. Works once and expires") },
+      "Above ₹2,000 or the user's budget it returns SECOND_CONFIRMATION_REQUIRED: ask the user again, then call it once more, passing the returned second_confirmation_id as confirmation_id.",
+    inputSchema: { confirmation_id: z.string().describe("From preview_order, or the second_confirmation_id from SECOND_CONFIRMATION_REQUIRED. Works once and expires") },
     outputSchema: { ...envelope, order: orderSchema.optional() },
     annotations: { destructiveHint: true, idempotentHint: false, openWorldHint: false },
   }, async ({ confirmation_id }) => {
@@ -244,7 +244,7 @@ export function createTwiggyServer(user: User): McpServer {
     if (!result.placed) {
       return failure(
         "SECOND_CONFIRMATION_REQUIRED",
-        `Not ordered. ${result.reasons.join(" ")} Ask the user to confirm again, then call place_order with second_confirmation_id.`,
+        `Not ordered. ${result.reasons.join(" ")} Ask the user to confirm again, then call place_order with confirmation_id set to this second_confirmation_id.`,
         { second_confirmation_id: result.second_confirmation_id, expires_at: result.expires_at },
       );
     }

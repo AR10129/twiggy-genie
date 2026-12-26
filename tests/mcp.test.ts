@@ -157,6 +157,14 @@ describe("restaurants", () => {
     const { call } = await connect(await makeUser({ city: "Mumbai" }));
     expect((await call("add_to_cart", { dish_id: "D0001" })).error_code).toBe("OUT_OF_DELIVERY_RANGE");
   });
+  it("names the safety problem before suggesting a new cart", async () => {
+    const { call } = await previewed({ diet: "veg", allergens: ["peanut"] }, "D0001");
+    const peanut = (await pick("d.restaurant_id <> 'R001' AND d.veg_type = 'veg' AND 'peanut' = ANY(d.allergens)")).id;
+    const meat = (await pick("d.restaurant_id <> 'R001' AND d.veg_type = 'nonveg'")).id;
+    expect((await call("add_to_cart", { dish_id: peanut })).error_code).toBe("ALLERGEN_CONFLICT");
+    expect((await call("add_to_cart", { dish_id: meat })).error_code).toBe("DIET_CONFLICT");
+    expect((await call("view_cart")).cart.items).toHaveLength(1);
+  });
   it("cannot be mixed in one cart without replace_cart", async () => {
     const { call } = await previewed({}, "D0001");
     const other = (await pick("d.restaurant_id <> 'R001'")).id;

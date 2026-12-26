@@ -164,6 +164,12 @@ export async function changeCart(user: User, change: CartChange): Promise<CartVi
       [user.id, dish.restaurant_id],
     );
     if (other && !change.replace_cart) {
+      // Never suggest emptying the cart for a dish that would be refused afterwards.
+      if (quantity > 0) {
+        const [restaurant] = await q.query<Restaurant>("SELECT * FROM restaurants WHERE id = $1", [dish.restaurant_id]);
+        assertRestaurantCanDeliver(user, restaurant!);
+        assertDishIsSafe(dish, user, normaliseAllergens([...user.allergens, ...(change.avoid_allergens ?? [])]));
+      }
       throw new TwiggyError(
         "DIFFERENT_RESTAURANT",
         "The cart has items from another restaurant. Ask the user, then retry with replace_cart: true to start a new cart.",
