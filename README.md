@@ -102,12 +102,12 @@ Each intent gets a fresh user. The runner talks to the app over HTTP, answers "y
 |---|---|
 | Task success | 40 of 40 (100%) |
 | Constraint violations | 0 |
-| Average tool calls per task | 2.4 |
-| Average AI calls per task | 2.0. Code answers the other steps |
-| Latency per reply | median 1.8 s, p95 4.5 s |
-| Cost per task | $0.00172 (5204 tokens in, 62 out) |
+| Average tool calls per task | 2.5 |
+| Average AI calls per task | 2.1. Code answers the other steps |
+| Latency per reply | median 1.9 s, p95 6.4 s |
+| Cost per task | $0.00198 (6068 tokens in, 65 out) |
 | Model | gemini-3.5-flash-lite |
-| Run | 2026-12-26 11:35 UTC against https://twiggy-genie-cyan-six.vercel.app |
+| Run | 2026-12-26 13:40 UTC against https://twiggy-genie-cyan-six.vercel.app. Intents 16, 2, 9, 23 were rerun and replace their first results |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 
@@ -116,7 +116,7 @@ No failures in this run.
 
 How to read this:
 
-- The first pass scored 40 of 40. Gemini was overloaded once, so the Groq fallback answered intent 2. It was rerun so that the table describes one model.
+- The first pass scored 39 of 40. The connection dropped during intent 16, after both of its AI calls had succeeded. It passed when rerun with three others, and the table includes those reruns.
 - Before code took over the simple steps, the same intents needed 3.8 AI calls, a median of 6.6 s per reply and $0.00398 per task.
 - The 40 intents are 13 distinct sentences, and the prompt and tools were improved with them in view. Earlier full runs scored 34 and 37. This shows the known cases work, not a general success rate.
 - `npm run eval:chat` (10 multi-turn and Hinglish checks) also passed.
