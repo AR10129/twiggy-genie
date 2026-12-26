@@ -1,4 +1,5 @@
 import type { DynamicToolUIPart } from "ai";
+import { toYou } from "@/agent/options";
 
 const LABELS: Record<string, [doing: string, done: string]> = {
   search_restaurants: ["Searching restaurants", "Searched restaurants"],
@@ -11,6 +12,9 @@ const LABELS: Record<string, [doing: string, done: string]> = {
   cancel_order: ["Cancelling the order", "Cancelled the order"],
 };
 
+/** Tool messages also carry instructions for the AI. People do not need to read those. */
+const forPeople = (message: string) => toYou(message.replace(/ ?(Show this preview[^.]*\.|Tell the user\.)/g, ""));
+
 /** One tool call as a readable line. Expand it for the exact input and output. */
 export function ToolTrace({ part }: { part: DynamicToolUIPart }) {
   const [doing, done] = LABELS[part.toolName] ?? [part.toolName, part.toolName];
@@ -22,7 +26,7 @@ export function ToolTrace({ part }: { part: DynamicToolUIPart }) {
       <summary>
         <span className="mark" aria-hidden>{failed ? "!" : finished ? "✓" : "…"}</span>
         <span>{failed ? `${doing}: stopped` : finished ? done : doing}</span>
-        {output?.message && <span className="muted">{output.message}</span>}
+        {output?.message && <span className="muted">{forPeople(output.message)}</span>}
       </summary>
       <pre>{JSON.stringify({ tool: part.toolName, input: part.input, output: finished ? part.output : undefined }, null, 2)}</pre>
     </details>

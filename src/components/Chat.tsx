@@ -6,8 +6,10 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { GenieMessage } from "@/agent/genie";
 import type { RestaurantMatch } from "@/commerce/catalogue";
 import { BACKUP } from "@/agent/backup/name";
-import { offersFrom, otherOptions, swapText, type Offer } from "@/agent/options";
+import { offersFrom, offersNamed, type Offer } from "@/agent/options";
 import { api, type OrderView, type Profile } from "./api";
+import { DishCards } from "./DishCards";
+import { DishPhoto } from "./DishPhoto";
 import { OrderTracker } from "./OrderTracker";
 import { ToolTrace } from "./ToolTrace";
 import { useVoice } from "./useVoice";
@@ -34,17 +36,31 @@ function awaitsConfirmation(message: GenieMessage | undefined): boolean {
   return (last.toolName === "preview_order" && output.ok === true) || output.error_code === "SECOND_CONFIRMATION_REQUIRED";
 }
 
-/** The dishes Genie offered next to the one it picked. Each becomes a button. */
-function optionsIn(message: GenieMessage | undefined): Offer[] {
+/** The dishes this message names, and the one it put in the cart. */
+function dishesIn(message: GenieMessage): { offers: Offer[]; pickedId?: string } {
   const parts = toolParts(message).filter((part) => part.state === "output-available");
-  const search = parts.findLast((part) => part.toolName === "search_restaurants")?.output as { restaurants?: RestaurantMatch[] } | undefined;
-  const added = parts.findLast((part) => part.toolName === "add_to_cart")?.input as { dish_id?: string } | undefined;
-  return otherOptions(offersFrom(search?.restaurants), added?.dish_id).filter((offer) => text(message).includes(offer.name));
+  const search = parts.findLast((part) => part.toolName === "search_restaurants")?.output as { restaurants?: RestaurantMatch[]; alternatives?: RestaurantMatch[] } | undefined;
+  const added = parts.findLast((part) => part.toolName === "add_to_cart" && outputOf(part).ok && (part.input as { quantity?: number }).quantity !== 0)?.input as { dish_id?: string } | undefined;
+  const offers = offersNamed(text(message), offersFrom(search?.alternatives?.length ? search.alternatives : search?.restaurants));
+  return { offers: offers.slice(0, 3), pickedId: added?.dish_id };
+}
+
+/** Ideas for the first message. Each photo is of a dish the user's diet allows. */
+function cravings(diet: Profile["diet"]) {
+  const meat = diet === "nonveg";
+  return [
+    { label: "Biryani", dish: meat ? "Hyderabadi Chicken Biryani" : "Veg Dum Biryani" },
+    { label: "Dosa", dish: "Masala Dosa" },
+    { label: "Street food", dish: "Pani Puri" },
+    { label: "North Indian", dish: meat ? "Butter Chicken" : "Kadai Paneer" },
+    { label: "Chinese", dish: "Veg Hakka Noodles" },
+    { label: "Desserts", dish: "Gulab Jamun" },
+  ];
 }
 
 /** Bold is the only formatting Genie needs. Everything else stays plain text, so nothing can inject HTML. */
 function Rich({ children }: { children: string }) {
-  return <p>{children.split(/\*\*(.+?)\*\*/g).map((s, i) => (i % 2 ? <b key={i}>{s}</b> : <Fragment key={i}>{s}</Fragment>))}</p>;
+  return <p>{children.replace(/^- /gm, "• ").split(/\*\*(.+?)\*\*/g).map((s, i) => (i % 2 ? <b key={i}>{s}</b> : <Fragment key={i}>{s}</Fragment>))}</p>;
 }
 
 export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () => void }) {
@@ -77,7 +93,7 @@ export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () =
   }, [finishedTools, last?.id, onCartChange]);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
+    if (messages.length) bottom.current?.scrollIntoView({ block: "end" });
   }, [messages, status]);
 
   const suggestions = [
@@ -92,10 +108,18 @@ export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () =
         {messages.length === 0 && (
           <div className="welcome">
             <h1>What are you in the mood for, {user.name.split(" ")[0]}?</h1>
+            <ul className="cravings">
+              {cravings(user.diet).map(({ label, dish }) => (
+                <li key={label}><button onClick={() => send(`Show me ${label.toLowerCase()}`)}><DishPhoto dish={dish} />{label}</button></li>
+              ))}
+            </ul>
+            <p className="muted">Or say it your way:</p>
             <div className="suggestions">{suggestions.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>
           </div>
         )}
-        {messages.map((message) => (
+        {messages.map((message) => {
+          const { offers, pickedId } = dishesIn(message);
+          return (
           <article key={message.id} className={message.role}>
             {message.parts.map((part, i) => {
               if (part.type === "text" && part.text.trim()) return <Rich key={i}>{part.text.trim()}</Rich>;
@@ -108,16 +132,15 @@ export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () =
                 </Fragment>
               );
             })}
+            {offers.length > 0 && <DishCards offers={offers} pickedId={pickedId} onChoose={message === last && !busy ? send : undefined} />}
             {message.metadata?.models?.includes(BACKUP) && <p className="note">The AI is busy or has reached its daily limit, so Genie answered with simple rules. All safety checks still apply.</p>}
           </article>
-        ))}
+          );
+        })}
         {busy && <p className="thinking" role="status">Genie is on it…</p>}
         {!busy && awaitsConfirmation(last) && (
           <div className="confirm">
             <button className="primary" onClick={() => send("Yes, place the order")}>Yes, place the order</button>
-            {optionsIn(last).map((offer) => (
-              <button key={offer.dish_id} className="ghost" onClick={() => send(swapText(offer))}>{offer.name} instead, ₹{offer.price}</button>
-            ))}
             <button className="ghost" onClick={() => field.current?.focus()}>Change something</button>
           </div>
         )}

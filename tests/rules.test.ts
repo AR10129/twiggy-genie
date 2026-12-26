@@ -1,8 +1,12 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { baseName } from "@/agent/options";
+import credits from "@/components/photo-credits.json";
 import { parseQuery } from "@/commerce/catalogue";
 import { distanceKm, resolveCity, travelMinutes } from "@/commerce/geo";
 import { dietAllows, dishAllergens, dishViolations, normaliseAllergens, secondConfirmationReasons } from "@/commerce/guardrails";
 import { canCancel, minutesLeft, statusAt } from "@/commerce/lifecycle";
+import dishes from "../data/dishes.json";
 import type { Dish } from "@/commerce/types";
 
 const dish = (over: Partial<Dish> = {}): Dish => ({
@@ -84,4 +88,9 @@ describe("order lifecycle", () => {
     expect(canCancel("PREPARING")).toBe(true);
     expect(canCancel("OUT_FOR_DELIVERY")).toBe(false);
   });
+});
+
+it("has a photo and a credit for every dish in the dataset", () => {
+  const slugs = [...new Set(dishes.map((d) => baseName(d.name).toLowerCase().replaceAll(" ", "-")))];
+  expect(slugs.filter((slug) => !existsSync(`public/dishes/${slug}.webp`) || !(slug in credits))).toEqual([]);
 });

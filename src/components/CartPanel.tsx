@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { DishPhoto } from "./DishPhoto";
 import { api, errorText, type CartView, type Profile } from "./api";
 
 const DIET_LABEL = { veg: "Vegetarian", jain: "Jain", eggetarian: "Eggetarian", nonveg: "Non-vegetarian" };
@@ -34,6 +36,7 @@ export function CartPanel({ cart, user, onCart, onEditProfile }: Props) {
             <ul>
               {cart.items.map((item) => (
                 <li key={item.dish_id}>
+                  <DishPhoto dish={item.name} />
                   <span className="dish">{item.name}</span>
                   <span className="stepper">
                     <button aria-label={`One less ${item.name}`} onClick={() => setQuantity(item.dish_id, item.quantity - 1)}>−</button>
@@ -61,6 +64,7 @@ export function CartPanel({ cart, user, onCart, onEditProfile }: Props) {
           <dt>Deliver to</dt><dd>{user.address}, {user.city}</dd>
         </dl>
         <button className="link" onClick={onEditProfile}>Edit profile</button>
+        <Link className="link" href="/credits">Photo credits</Link>
       </section>
     </aside>
   );

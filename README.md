@@ -78,6 +78,7 @@ npm run dev                  # http://localhost:3000
 | G3 | Live order tracking in the chat (SSE) | Done |
 | Extra | Simple steps ("yes", "make it two", "my usual") answered by code, without AI | Done |
 | Extra | Names dishes from other cuisines next to its pick, one tap to swap | Done |
+| Extra | Real photos of all 46 dishes, openly licensed and credited at `/credits` | Done |
 | Extra | Keeps taking orders when no AI model is available | Done |
 | Extra | Daily AI spending cap, log of every AI call, rate limits | Done |
 | Bonus | Voice in and out (browsers with speech support, such as Chrome) | Done |

@@ -1,8 +1,12 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { DishPhoto } from "./DishPhoto";
 import { api, errorText, type Profile } from "./api";
 import { ProfileFields, readProfile } from "./ProfileFields";
+
+const SHOWCASE = ["Butter Chicken", "Masala Dosa", "Veg Thali", "Hyderabadi Chicken Biryani", "Pav Bhaji", "Gulab Jamun"];
 
 export function AuthScreen({ onUser }: { onUser: (user: Profile) => void }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
@@ -36,6 +40,8 @@ export function AuthScreen({ onUser }: { onUser: (user: Profile) => void }) {
         <p className="sample">“Something spicy under ₹300 in 30 minutes, no peanuts, I’m vegetarian.”</p>
         <p>Genie finds it, checks it against your diet and allergies, and orders only after you say yes.</p>
         <button className="primary" disabled={busy} onClick={() => submit("/api/auth/demo")}>Try it as a guest</button>
+        <ul className="showcase">{SHOWCASE.map((dish) => <li key={dish}><DishPhoto dish={dish} /><span>{dish}</span></li>)}</ul>
+        <Link className="link" href="/credits">Photo credits</Link>
       </section>
       <form className="card" onSubmit={onSubmit}>
         <h2>{mode === "login" ? "Log in" : "Create your account"}</h2>

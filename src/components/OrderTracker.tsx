@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DishPhoto } from "./DishPhoto";
 import { api, errorText, type OrderView } from "./api";
 
 const STEPS = [["PLACED", "Placed"], ["ACCEPTED", "Accepted"], ["PREPARING", "Preparing"], ["OUT_FOR_DELIVERY", "On the way"], ["DELIVERED", "Delivered"]] as const;
@@ -29,7 +30,10 @@ export function OrderTracker({ initial }: { initial: OrderView }) {
   const current = STEPS.findIndex(([status]) => status === order.status);
   return (
     <div className="tracker" aria-live="polite">
-      <p><b>{order.restaurant}</b> · ₹{order.total}</p>
+      <div className="tracker-head">
+        {order.items.slice(0, 3).map((item) => <DishPhoto key={item.dish_id} dish={item.name} />)}
+        <p><b>{order.restaurant}</b> · ₹{order.total}<br /><span className="muted">{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</span></p>
+      </div>
       {order.status === "CANCELLED" ? <p>This order was cancelled.</p> : (
         <>
           <ol>{STEPS.map(([status, label], i) => <li key={status} className={i <= current ? "on" : ""} aria-current={i === current ? "step" : undefined}>{label}</li>)}</ol>
