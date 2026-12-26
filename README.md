@@ -103,12 +103,12 @@ Each intent gets a fresh user. The runner talks to the app over HTTP, answers "y
 |---|---|
 | Task success | 40 of 40 (100%) |
 | Constraint violations | 0 |
-| Average tool calls per task | 2.5 |
-| Average AI calls per task | 2.0. Code answers the other steps |
-| Latency per reply | median 1.8 s, p95 9.3 s |
-| Cost per task | $0.00184 (5620 tokens in, 63 out) |
-| Model | gemini-3.5-flash-lite |
-| Run | 2026-12-26 14:10 UTC against https://twiggy-genie-cyan-six.vercel.app |
+| Average tool calls per task | 2.4 |
+| Average AI calls per task | 1.9. Code answers the other steps |
+| Latency per reply | median 1.7 s, p95 8.6 s |
+| Cost per task | not computed: more than one model answered, or its price is unknown |
+| Model | gemini-3.5-flash-lite, openai/gpt-oss-120b, backup |
+| Run | 2026-12-26 14:42 UTC against https://twiggy-genie-cyan-six.vercel.app |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 
@@ -117,8 +117,9 @@ No failures in this run.
 
 How to read this:
 
-- This is one full pass with no reruns. The pass before it scored 39 of 40, because one connection dropped after its AI calls had succeeded.
-- The slowest replies depend on the free Gemini tier. The 95th percentile was 4.5 s at midday and 9.3 s in this evening run, when single Gemini calls took up to 5.9 s.
+- This is one full pass with no reruns. Near its end, Gemini's free limit of 500 requests a day ran out. The fallbacks took over: Groq helped with 5 of the 40 tasks and the rule-based backup with 3.
+- The pass before it (14:10 UTC) also scored 40 of 40, on Gemini alone, and cost $0.00184 per task.
+- The slowest replies depend on the free Gemini tier. The 95th percentile was 4.5 s at midday and 8.6 s in this evening run. When a model hangs, Genie waits up to 10 s before it tries the next one.
 - Before code took over the simple steps, the same intents needed 3.8 AI calls, a median of 6.6 s per reply and $0.00398 per task.
 - The 40 intents are 13 distinct sentences, and the prompt and tools were improved with them in view. Earlier full runs scored 34 and 37. This shows the known cases work, not a general success rate.
 - `npm run eval:chat` (10 multi-turn and Hinglish checks) also passed.
