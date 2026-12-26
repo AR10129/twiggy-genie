@@ -4,7 +4,7 @@ import { unlabelled } from "@/commerce/guardrails";
 import { stem, wordsOf } from "@/commerce/words";
 import { isExplicitYes } from "../consent";
 import type { ReplyLanguage } from "../language";
-import { baseName, offersFrom, otherOptions, varied, type Offer } from "../options";
+import { baseName, offersFrom, otherOptions, varied, toYou, type Offer } from "../options";
 import { isBrowsing, offersShown, pendingConfirmation, positionIn, searchedOffers, tappedOffer } from "../simple";
 import { understand, type Vocabulary, type Wish } from "./understand";
 
@@ -31,8 +31,6 @@ export interface Situation {
 type Plan = Generator<ToolRequest, string, ToolOutput>;
 
 const call = (tool: string, input: Record<string, unknown> = {}): ToolRequest => ({ tool, input });
-/** Tool messages speak about "the user". */
-const toYou = (message: string) => message.replace(/this user has/gi, "You have").replace(/the user is/gi, "you are").replace(/the user's/gi, "your").replace(/\bThe user\b/g, "You").replace(/the user/gi, "you");
 const hasWords = (name: string, words: string[]) => words.length > 0 && words.every((word) => wordsOf(name).includes(word));
 
 /**
@@ -304,7 +302,7 @@ export function* planReply(now: Situation): Plan {
 
   /** What the AI chose in this turn, and how it falls short of the request if it does. */
   function whatWasPicked(): { intro: string; others: Offer[] } {
-    const added = calls.filter((c) => c.tool === "add_to_cart" && c.output.ok);
+    const added = calls.filter((c) => c.tool === "add_to_cart" && c.output.ok && c.input.quantity !== 0);
     const offers = searchedOffers(calls);
     const choice = added.length === 1 ? offers.find((o) => o.dish_id === added[0]!.input.dish_id) : undefined;
     if (!choice) return { intro: "", others: [] };

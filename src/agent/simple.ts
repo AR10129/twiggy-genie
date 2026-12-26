@@ -2,7 +2,7 @@ import type { Situation } from "./backup/plan";
 import { wordsOf } from "@/commerce/words";
 import { understand } from "./backup/understand";
 import { isExplicitYes } from "./consent";
-import { offersFrom, swapText } from "./options";
+import { offersFrom, offersNamed, swapText } from "./options";
 
 /**
  * Decides which steps need no AI. Every rule here is strict: a pattern must match the whole message, and
@@ -43,13 +43,7 @@ export const pendingConfirmation = (now: Situation): string | undefined => {
 export const searchedOffers = (calls: Situation["turns"][number]["calls"] = []) =>
   calls.filter((c) => c.tool === "search_restaurants").flatMap(({ output }) => offersFrom(output.alternatives?.length ? output.alternatives : output.restaurants));
 
-/** The dishes a reply named, in the order it named them, so "the second one" means what the user saw. */
-export function offersShown(turn: Situation["turns"][number] | undefined) {
-  const reply = turn?.reply ?? "";
-  const position = (name: string) => reply.search(new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?! \\()`));
-  const shown = searchedOffers(turn?.calls).filter((o) => position(o.name) >= 0 && reply.includes(o.restaurant.name));
-  return shown.filter((o, i) => shown.findIndex((other) => other.name === o.name) === i).sort((a, b) => position(a.name) - position(b.name));
-}
+export const offersShown = (turn: Situation["turns"][number] | undefined) => offersNamed(turn?.reply ?? "", searchedOffers(turn?.calls));
 
 /** The option whose button was pressed. */
 export const tappedOffer = (now: Situation) => {

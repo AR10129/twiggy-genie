@@ -5,7 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { isExplicitYes } from "@/agent/consent";
 import { runGenie, textOf, type GenieMessage } from "@/agent/genie";
 import { withFallback } from "@/agent/model";
-import { offersFrom, otherOptions, swapText } from "@/agent/options";
+import { offersFrom, offersNamed, otherOptions, swapText, type Offer } from "@/agent/options";
 import { isBrowsing, positionIn } from "@/agent/simple";
 import { streamFrom } from "@/agent/stream";
 import { withinAiBudget } from "@/agent/usage";
@@ -233,4 +233,11 @@ describe("an answer that breaks off", () => {
     const parts = await reply(model("cut", [call], true), good("unused"));
     expect(parts.map((p) => p.type)).toEqual(["tool-call", "finish"]);
   });
+});
+
+it("does not find a dish inside a longer dish name", () => {
+  const offer = (name: string) => ({ name, restaurant: { id: "R1", name: "Sweet Corner" } }) as Offer;
+  const offers = [offer("Masala Dosa (Regular)"), offer("Masala Dosa (Large)"), offer("Mysore Masala Dosa (Regular)")];
+  const reply = "1. **Masala Dosa (Large)** from Sweet Corner\n2. **Mysore Masala Dosa (Regular)** from Sweet Corner";
+  expect(offersNamed(reply, offers).map((o) => o.name)).toEqual(["Masala Dosa (Large)", "Mysore Masala Dosa (Regular)"]);
 });

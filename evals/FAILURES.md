@@ -96,3 +96,9 @@ Real failures found while building, newest last. Results after the changes are i
 - **Seen:** "non veg biryani" listed veg biryani first. "Briyani", "sweets", "dosa and idli" and "10 masala dosa" found nothing.
 - **Cause:** "non veg" was removed from the query and forgotten. Every other word had to match a dish name exactly.
 - **Change:** "non veg" is a filter. Search corrects one-letter typos against the menus, knows everyday words for a cuisine, drops quantities, and ranks a restaurant that has both dishes first.
+
+## 17. A dish found inside another dish's name
+
+- **Seen:** adding photo cards. The reply offered two dishes, but three cards appeared.
+- **Cause:** "Masala Dosa (Regular)" was found inside "Mysore Masala Dosa (Regular)". "The third one" would have picked a dish that was never offered.
+- **Change:** longer names are matched first and each match is used once. Unit tested.

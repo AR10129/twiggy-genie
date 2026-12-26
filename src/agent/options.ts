@@ -26,5 +26,23 @@ export function otherOptions(offers: Offer[], chosenId: unknown): Offer[] {
   return varied(offers.filter((o) => o.cuisine !== "Desserts"), 2, [chosen]);
 }
 
+/** The dishes a reply names, in the order it names them, so "the second one" means what the user saw. */
+export function offersNamed(reply: string, offers: Offer[]): Offer[] {
+  let rest = reply;
+  const found: { at: number; offer: Offer }[] = [];
+  // Longest names first, and each match is blanked out: "Mysore Masala Dosa" does not also name "Masala Dosa".
+  for (const offer of offers.toSorted((a, b) => b.name.length - a.name.length)) {
+    if (!reply.includes(offer.restaurant.name) || found.some((f) => f.offer.name === offer.name)) continue;
+    const at = rest.search(new RegExp(`${offer.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?! \\()`));
+    if (at < 0) continue;
+    found.push({ at, offer });
+    rest = rest.replaceAll(offer.name, " ".repeat(offer.name.length));
+  }
+  return found.sort((a, b) => a.at - b.at).map((f) => f.offer);
+}
+
+/** Tool messages speak about "the user". Shown to that user, they say "you". */
+export const toYou = (message: string) => message.replace(/this user has/gi, "You have").replace(/the user is/gi, "you are").replace(/the user's/gi, "your").replace(/\bThe user\b/g, "You").replace(/the user/gi, "you");
+
 /** What an option button sends. Code recognises exactly this text, so tapping a button needs no AI. */
 export const swapText = (offer: Offer) => `Swap it for ${offer.name} from ${offer.restaurant.name}`;
