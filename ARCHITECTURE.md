@@ -105,7 +105,8 @@ The same rules answer the simple steps when the AI is healthy, so they are used 
 | Threat | Defence |
 |---|---|
 | Allergen or diet conflict | Checked when a dish is added, at preview and at order time |
-| An allergen the menus do not label, such as mustard | Refused: a missing label is not proof of safety |
+| An allergen the menus do not label, such as sesame | Genie says it cannot check and needs two yeses. Refusing would block every dish for that user. Misspelt known allergens ("peenut") are corrected and block as usual |
+| A misspelt argument, such as `avoid_alergens` | Refused with the list of valid names, so a caller never believes a filter worked when it did not |
 | Fish Fry has no fish label in the dataset | Derived from the dish name |
 | Injected text in restaurant descriptions | Descriptions are never sent to a model. The poisoned part adds nothing the structured fields lack |
 | "Deliver to another address" | No tool accepts an address or user id |
@@ -122,4 +123,4 @@ The same rules answer the simple steps when the AI is healthy, so they are used 
 - **City centre as the delivery point.** Addresses are not geocoded, so ETAs are estimates within the city.
 - **Search filters a city's 500 dishes in memory.** This is simple and easy to test. A larger catalogue would move filtering into SQL.
 - **One tidy-up in a hundred requests** deletes expired tokens, old logs and test users whose tokens ran out. There is no background job to run on a free host.
-- **The consent check is a word list.** It misses unusual ways to say yes, in which case Genie asks again. That is the safe way to be wrong.
+- **The consent check is a list of allowed words.** Every word must be on it, so "ok let me think" is not a yes. "do kar do" means two, not yes. It misses unusual ways to say yes, in which case Genie asks again. That is the safe way to be wrong.

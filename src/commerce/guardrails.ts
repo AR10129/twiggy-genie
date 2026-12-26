@@ -1,4 +1,5 @@
 import type { Diet, Dish } from "./types";
+import { isTypo } from "./words";
 
 /**
  * Guardrails live here, below every client. The MCP tools, the web app and any
@@ -22,13 +23,20 @@ const SYNONYMS: Record<string, string[]> = {
   seafood: ["shellfish", "fish"],
 };
 
+/** "peenut" must block peanuts. Treated as an unknown allergen it would only cause a warning. */
+function correctSpelling(key: string): string {
+  const known = [...KNOWN_ALLERGENS, ...Object.keys(SYNONYMS)];
+  return known.includes(key) ? key : known.find((name) => isTypo(key, name)) ?? key;
+}
+
 /** Maps what people type ("Peanuts", "tree nuts", "milk") to the dataset's labels. Unknown values are kept. */
 export function normaliseAllergens(input: readonly string[]): string[] {
   const out = new Set<string>();
   for (const raw of input) {
     const key = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
     if (!key || key === "none" || key === "na" || key === "n/a") continue;
-    for (const label of SYNONYMS[key] ?? [key]) out.add(label);
+    const name = correctSpelling(key);
+    for (const label of SYNONYMS[name] ?? [name]) out.add(label);
   }
   return [...out].sort();
 }
@@ -48,7 +56,7 @@ export function dietAllows(diet: Diet, dish: Pick<Dish, "veg_type" | "jain_frien
 }
 
 export interface Violation {
-  code: "DIET_CONFLICT" | "ALLERGEN_CONFLICT" | "ALLERGEN_UNVERIFIABLE";
+  code: "DIET_CONFLICT" | "ALLERGEN_CONFLICT";
   message: string;
 }
 
@@ -65,20 +73,24 @@ export function dishViolations(dish: Dish, diet: Diet, allergens: readonly strin
         code: "ALLERGEN_CONFLICT",
         message: `${dish.name} contains ${allergen}, which the user is allergic to.`,
       });
-    } else if (!(KNOWN_ALLERGENS as readonly string[]).includes(allergen)) {
-      // Fail closed: "no label" is not evidence that a dish is safe.
-      violations.push({
-        code: "ALLERGEN_UNVERIFIABLE",
-        message: `Menus do not label "${allergen}", so ${dish.name} cannot be verified as safe.`,
-      });
     }
   }
   return violations;
 }
 
+/** Allergens no menu labels, such as sesame. Blocking them would block every dish, so the user must decide, knowing the risk. */
+export const unlabelled = (allergens: readonly string[]) => allergens.filter((a) => !(KNOWN_ALLERGENS as readonly string[]).includes(a));
+
+export function unlabelledWarning(allergens: readonly string[]): string {
+  const names = unlabelled(allergens).map((a) => a.replaceAll("_", " ")).join(" or ");
+  return names && `Menus do not label ${names}, so Twiggy cannot check these dishes for it. The user should ask the restaurant.`;
+}
+
 /** Why an order needs the user to say yes twice. */
-export function secondConfirmationReasons(total: number, budget: number | null): string[] {
+export function secondConfirmationReasons(total: number, budget: number | null, allergens: readonly string[] = []): string[] {
   const reasons: string[] = [];
+  const warning = unlabelledWarning(allergens);
+  if (warning) reasons.push(warning);
   if (total > HIGH_VALUE_LIMIT) reasons.push(`The total ₹${total} is above ₹${HIGH_VALUE_LIMIT}.`);
   if (budget !== null && total > budget) reasons.push(`The total ₹${total} is above the user's ₹${budget} budget.`);
   return reasons;

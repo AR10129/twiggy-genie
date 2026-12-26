@@ -1,10 +1,12 @@
 import type { CartLine, CartView } from "@/commerce/cart";
 import type { RestaurantMatch } from "@/commerce/catalogue";
-import { isPlainYes } from "../consent";
+import { unlabelled } from "@/commerce/guardrails";
+import { stem, wordsOf } from "@/commerce/words";
+import { isExplicitYes } from "../consent";
 import type { ReplyLanguage } from "../language";
 import { baseName, offersFrom, otherOptions, varied, type Offer } from "../options";
 import { isBrowsing, offersShown, pendingConfirmation, positionIn, searchedOffers, tappedOffer } from "../simple";
-import { stem, understand, wordsOf, type Vocabulary, type Wish } from "./understand";
+import { understand, type Vocabulary, type Wish } from "./understand";
 
 export interface ToolRequest {
   tool: string;
@@ -30,7 +32,7 @@ type Plan = Generator<ToolRequest, string, ToolOutput>;
 
 const call = (tool: string, input: Record<string, unknown> = {}): ToolRequest => ({ tool, input });
 /** Tool messages speak about "the user". */
-const toYou = (message: string) => message.replace(/this user has/gi, "You have").replace(/the user is/gi, "you are").replace(/the user's/gi, "your").replace(/the user/gi, "you");
+const toYou = (message: string) => message.replace(/this user has/gi, "You have").replace(/the user is/gi, "you are").replace(/the user's/gi, "your").replace(/\bThe user\b/g, "You").replace(/the user/gi, "you");
 const hasWords = (name: string, words: string[]) => words.length > 0 && words.every((word) => wordsOf(name).includes(word));
 
 /**
@@ -58,7 +60,7 @@ export function* planReply(now: Situation): Plan {
   const browsed = calls.findLast((c) => c.tool === "search_restaurants");
   if (!done && browsed?.output.restaurants?.length && isBrowsing(said)) return showOptions(browsed.output);
 
-  if (isPlainYes(said)) {
+  if (isExplicitYes(said, cart.items.map((item) => item.name))) {
     const id = pendingConfirmation(now);
     if (id) {
       const placed = yield call("place_order", { confirmation_id: id });
@@ -154,7 +156,7 @@ export function* planReply(now: Situation): Plan {
   function* order(wanted: Wish, { replace = false, note = "" }: { replace?: boolean; note?: string }): Plan {
     const quantity = wanted.quantity ?? 1;
     const filters = {
-      query: [wanted.jain ? "jain" : "", ...(wanted.dishWords.length ? wanted.dishWords : [wanted.restaurant ?? ""])].join(" ").trim() || undefined,
+      query: [wanted.jain ? "jain" : "", wanted.nonVeg ? "non veg" : "", ...(wanted.dishWords.length ? wanted.dishWords : [wanted.restaurant ?? ""])].join(" ").trim() || undefined,
       cuisine: wanted.cuisine, veg_only: wanted.veg, max_price: wanted.maxPrice && Math.max(1, Math.floor(wanted.maxPrice / quantity)),
       max_eta_minutes: wanted.maxEta, min_spice: wanted.minSpice, max_spice: wanted.maxSpice,
       exclude_allergens: wanted.avoid.length ? wanted.avoid : undefined, sort: wanted.sort, limit: 20,
@@ -351,7 +353,7 @@ export function* planReply(now: Situation): Plan {
   function offerText(found: ToolOutput): string {
     const offers = offersIn(found).map((o) => `**${o.name}** ${t("from", "–")} ${o.restaurant.name} (₹${o.price})`);
     if (!offers.length) return "";
-    const avoided = [...new Set([...now.allergens, ...wish.avoid])].join(", ").replaceAll("_", " ");
+    const avoided = [...new Set([...now.allergens, ...wish.avoid])].filter((a) => !unlabelled([a]).length).join(", ").replaceAll("_", " ");
     const safe = avoided && t(`Going by the menu labels, ${offers.length > 1 ? "both are" : "it is"} free of ${avoided}.`, `Menu ke hisaab se in mein ${avoided} nahi hai.`);
     return [t(`Would you like ${offers.join(" or ")}?`, `Kya aap ${offers.join(" ya ")} lenge?`), safe].filter(Boolean).join(" ");
   }

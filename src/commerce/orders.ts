@@ -32,7 +32,7 @@ export async function previewOrder(user: User): Promise<Preview> {
   return db.tx(async (q) => {
     const cart = await loadCart(q, user);
     assertCartIsOrderable(user, cart);
-    const reasons = secondConfirmationReasons(cart.view.total, user.budget);
+    const reasons = secondConfirmationReasons(cart.view.total, user.budget, [...new Set([...user.allergens, ...cart.view.avoid_allergens])]);
     const confirmation = await issueConfirmation(q, user, hashCart(user, cart.view), 1, reasons.length > 0);
     return {
       confirmation_id: confirmation.id, expires_at: confirmation.expires_at, cart: cart.view,
@@ -104,7 +104,7 @@ export async function placeOrder(user: User, confirmationId: string): Promise<Pl
       const second = await issueConfirmation(q, user, confirmation.cart_hash, 2, true);
       return {
         placed: false, second_confirmation_id: second.id, expires_at: second.expires_at,
-        reasons: secondConfirmationReasons(cart.view.total, user.budget),
+        reasons: secondConfirmationReasons(cart.view.total, user.budget, [...new Set([...user.allergens, ...cart.view.avoid_allergens])]),
       };
     }
 

@@ -84,3 +84,15 @@ Real failures found while building, newest last. Results after the changes are i
 - **Seen:** the backup previewed a ₹483 dish. Every earlier run passed only because the top-rated dish happened to be cheap. A new ranking put another dish first.
 - **Cause:** after reading "without dairy", the parser moved the leftover word "under" to the end of the sentence, away from "350".
 - **Change:** leftovers stay in place. Tested with three phrasings. The AI path now uses the same parser to enforce stated limits, so it gains from this too.
+
+## 15. "do kardo" placed the order
+
+- **Seen:** testing short Hinglish replies. "Do kardo" means "make it two", but Genie ordered one.
+- **Cause:** "do" was on the list of yes words because of "do it". The looser check in front of the AI also accepted "ok let me think", because it only looked for a yes somewhere in the message.
+- **Change:** one strict check for both. "Kar do" is read as a phrase first, and every remaining word must be allowed. "Do kardo" now sets the quantity. Tested with 12 more phrases that are not a yes.
+
+## 16. Everyday search words found nothing, or the wrong thing
+
+- **Seen:** "non veg biryani" listed veg biryani first. "Briyani", "sweets", "dosa and idli" and "10 masala dosa" found nothing.
+- **Cause:** "non veg" was removed from the query and forgotten. Every other word had to match a dish name exactly.
+- **Change:** "non veg" is a filter. Search corrects one-letter typos against the menus, knows everyday words for a cuisine, drops quantities, and ranks a restaurant that has both dishes first.

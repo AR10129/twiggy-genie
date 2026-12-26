@@ -109,10 +109,14 @@ describe("ordering with no AI model", () => {
     expect(chosen.ordered).toBe(false);
   });
 
-  it("refuses an allergy it cannot check", async () => {
-    const { reply, cart } = await chat(await makeUser())("masala dosa, I am allergic to kiwi");
-    expect(reply).toContain("kiwi");
-    expect(cart.items).toHaveLength(0);
+  it("warns about an allergy it cannot check, and asks twice", async () => {
+    const say = chat(await makeUser());
+    const first = await say("masala dosa, I am allergic to kiwi");
+    expect(first.reply).toContain("do not label kiwi");
+    const once = await say("yes");
+    expect(once.ordered).toBe(false);
+    expect(once.reply).toContain("kiwi");
+    expect((await say("yes")).ordered).toBe(true);
   });
 
   it("keeps the spending limit when the quantity grows", async () => {

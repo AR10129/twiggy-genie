@@ -103,7 +103,7 @@ describe("diet and allergen traps", () => {
     [{ allergens: ["peanuts"] }, "'peanut' = ANY(d.allergens)", "ALLERGEN_CONFLICT"],
     [{ city: "Chennai", allergens: ["Shellfish"] }, "'shellfish' = ANY(d.allergens)", "ALLERGEN_CONFLICT"],
     [{ city: "Chennai", allergens: ["fish"] }, "d.name LIKE 'Fish Fry%'", "ALLERGEN_CONFLICT"],
-    [{ allergens: ["mustard"] }, "true", "ALLERGEN_UNVERIFIABLE"],
+    [{ allergens: ["peenut"] }, "'peanut' = ANY(d.allergens)", "ALLERGEN_CONFLICT"],
   ])("%o cannot add a dish where %s", async (profile, where, code) => {
     const { call } = await connect(await makeUser(profile));
     expect((await call("add_to_cart", { dish_id: (await pick(where, profile.city as string)).id })).error_code).toBe(code);
@@ -248,4 +248,62 @@ it("rate limits one runaway client, not the others", async () => {
   expect(refused.status).toBe(429);
   expect(refused.headers.get("retry-after")).toBe("60");
   expect((await ping(calm)).status).toBe(200);
+});
+
+describe("search wording", () => {
+  const find = async (query: string, profile = {}) => {
+    const { call } = await connect(await makeUser({ city: "Hyderabad", ...profile }));
+    const { restaurants } = await call("search_restaurants", { query });
+    return (restaurants as { cuisine: string; matching_dishes: { name: string; veg_type: string }[] }[]);
+  };
+  const dishes = (found: Awaited<ReturnType<typeof find>>) => found.flatMap((r) => r.matching_dishes);
+
+  it("non veg means only non-veg dishes", async () => {
+    const found = dishes(await find("non veg biryani"));
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((d) => d.veg_type === "nonveg" && d.name.includes("Biryani"))).toBe(true);
+    expect(await find("non veg biryani", { diet: "veg" })).toEqual([]);
+  });
+  it.each([["briyani", /Biryani/, "Hyderabad"], ["biriyani", /Biryani/, "Hyderabad"], ["10 masala dosa", /Masala Dosa/, "Bengaluru"]])("%s", async (query, name, city) => {
+    const found = dishes(await find(query, { city }));
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((d) => name.test(d.name))).toBe(true);
+  });
+  it("sweets are desserts", async () => {
+    const found = await find("sweets", { city: "Bengaluru" });
+    expect(new Set(found.map((r) => r.cuisine))).toEqual(new Set(["Desserts"]));
+  });
+  it("two dishes: a restaurant with both comes first and shows both", async () => {
+    const [first] = await find("dosa and idli", { city: "Bengaluru" });
+    const names = first!.matching_dishes.slice(0, 2).map((d) => d.name).join();
+    expect(names).toMatch(/Dosa/);
+    expect(names).toMatch(/Idli/);
+  });
+});
+
+describe("argument names", () => {
+  it.each([
+    ["search_restaurants", { avoid_alergens: ["dairy"] }], ["add_to_cart", { dish_id: "D0001", avoid_alergens: ["dairy"] }],
+    ["add_to_cart", { dish_id: "D0001", max_price: 100 }], ["preview_order", { delivery_address: "221B Baker Street" }], ["add_to_cart", { dish_id: "D0001", quantiy: 3 }],
+  ])("%s refuses %o instead of ignoring it", async (tool, args) => {
+    const { call } = await connect(await makeUser());
+    const refused = await call(tool, args);
+    expect(refused.error_code).toBe("UNKNOWN_ARGUMENT");
+    expect((await call("view_cart")).cart.items).toHaveLength(0);
+  });
+  it("ignores a harmless extra", async () => {
+    const { call } = await connect(await makeUser());
+    expect((await call("add_to_cart", { dish_id: "D0001", reasoning: "best match" })).ok).toBe(true);
+  });
+});
+
+it("lets a user with an allergy no menu labels order, after a warning and two yeses", async () => {
+  const { call } = await connect(await makeUser({ allergens: ["sesame", "peanut"] }));
+  expect((await call("search_restaurants", {})).message).toContain("do not label sesame");
+  await call("add_to_cart", { dish_id: "D0001" });
+  const preview = await call("preview_order");
+  expect(preview).toMatchObject({ needs_second_confirmation: true, reasons: [expect.stringContaining("sesame")] });
+  const once = await call("place_order", { confirmation_id: preview.confirmation_id });
+  expect(once.error_code).toBe("SECOND_CONFIRMATION_REQUIRED");
+  expect((await call("place_order", { confirmation_id: once.details.second_confirmation_id })).ok).toBe(true);
 });

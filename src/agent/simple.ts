@@ -1,6 +1,7 @@
 import type { Situation } from "./backup/plan";
-import { understand, wordsOf } from "./backup/understand";
-import { isPlainYes } from "./consent";
+import { wordsOf } from "@/commerce/words";
+import { understand } from "./backup/understand";
+import { isExplicitYes } from "./consent";
 import { offersFrom, swapText } from "./options";
 
 /**
@@ -14,7 +15,7 @@ const whole = (pattern: string) => new RegExp(String.raw`^\W*(?:(?:ok|okay|pleas
 const GREETING = whole("hi|hello|namaste|hi there|hello there");
 const VAGUE = whole(String.raw`(?:(?:get me|give me|i want|i need|order|order me)\s+)?(?:something|anything|some food|food)(?:\s+(?:nice|good|great|tasty|yummy|delicious))*(?:\s+to eat)?`);
 const NO = whole("no|nope|nah|nahi|nahin|not now|wait|stop|ruko|no thanks|no thank you");
-const QUANTITY = whole(String.raw`(?:make|change|set)\s+(?:it|that|this|them)\s+(?:to\s+)?(?:[1-9]\d?|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s+plates?)?|[1-9]\d?\s+kar\s?do`);
+const QUANTITY = whole(String.raw`(?:make|change|set)\s+(?:it|that|this|them)\s+(?:to\s+)?(?:[1-9]\d?|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s+plates?)?|(?:ise |isko |isse )?(?:[1-9]\d?|ek|do|teen|char|paanch)(?:\s+plates?)?\s+kar\s?(?:do|dijiye)`);
 const ONE_MORE = whole("(?:add )?one more|ek aur");
 const TRACK = whole(String.raw`(?:track|track my|track the|where is|where's|where is my|where's my|where is the|status of|status of my|what is the status of my)\s+(?:order|food)|order status|track it|mera order kahan hai|order kahan hai`);
 const CANCEL = whole("cancel(?: (?:it|this|that|my order|the order|this order|order))?|order cancel kar ?do");
@@ -61,7 +62,7 @@ function isSimple(now: Situation): boolean {
   const { said } = now.turns.at(-1)!;
   const before = now.turns.at(-2);
   const { items, restaurant } = now.cart;
-  if (isPlainYes(said)) return Boolean(pendingConfirmation(now));
+  if (isExplicitYes(said, items.map((item) => item.name))) return Boolean(pendingConfirmation(now));
   if (tappedOffer(now)) return items.length > 0;
   const position = positionIn(said);
   if (position !== null) return before?.calls.at(-1)?.tool === "search_restaurants" && Boolean(offersShown(before)[position]);

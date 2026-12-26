@@ -1,4 +1,5 @@
-import { KNOWN_ALLERGENS, normaliseAllergens } from "@/commerce/guardrails";
+import { normaliseAllergens, unlabelled } from "@/commerce/guardrails";
+import { isTypo, stem, wordsOf } from "@/commerce/words";
 
 /** Names on the menus. Without an AI model, a word only means a dish if some menu uses it. */
 export interface Vocabulary {
@@ -13,6 +14,7 @@ export interface Wish {
   restaurant?: string;
   jain?: boolean;
   veg?: boolean;
+  nonVeg?: boolean;
   maxPrice?: number;
   maxEta?: number;
   minSpice?: number;
@@ -30,9 +32,6 @@ export interface Wish {
   hasClue: boolean;
 }
 
-export const stem = (word: string) => (word.length > 3 ? word.replace(/s$/, "") : word);
-export const wordsOf = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(stem);
-
 const CUISINES: [RegExp, string][] = [
   [/\bsouth[\s-]indian\b/, "South Indian"], [/\bnorth[\s-]indian\b/, "North Indian"], [/\b(chinese|indo[\s-]?chinese)\b/, "Chinese"],
   [/\b(street food|chaat|chat items?|snacks?)\b/, "Street Food"], [/\b(healthy|diet food|protein)\b/, "Healthy"], [/\bsea[\s-]?food\b/, "Seafood"],
@@ -44,23 +43,13 @@ const FILLER = new Set((
   "a an the i me my we us you your it its that this they them one some something anything whatever any and or with of for from to in on at by is am are be was " +
   "want need get give order find show suggest recommend recommended recommendation have has had like would could can will please pls plz now today tonight tomorrow just very really " +
   "nice good great tasty yummy delicious best top rated food dish dishe meal item eat eating hungry craving mood feel feeling so too much more less but only also add put make change set " +
-  "hi hey hello genie twiggy bhai yaar kuch kuchh ka ke ki ko se mein main hai hain ho hu hoon mujhe mera humein chahiye khana khaana khane khilao lao mangwao mangwa mangao dikhao batao do dena de karo kar aur bhi wala wali acha accha " +
+  "hi hey hello genie twiggy bhai yaar kuch kuchh ka ke ki ko se mein main hai hain ho hu hoon mujhe mera humein chahiye khana khaana khane khilao lao mangwao mangwa mangao dikhao batao do dena de karo kar kardo aur bhi wala wali acha accha " +
   "breakfast lunch dinner brunch nashta office home family friend friends people person log logon party team plate serving portion quick quickly fast jaldi soon asap cheap sasta budget option options choice " +
   "minute minutes min mins hour rupee rupees rs inr total max maximum under below within less than andar tak arrive arrives deliver delivered delivery time no not without ask asking problem idea thing things kind type special " +
   "veg vegetarian vegan jain diet allergic allergy spice spicy little bit instead else other another different yes ok okay sure swap replace switch cart what how about let lets s m ve d t re ll"
 ).split(" ").map(stem));
 
-const isKnownAllergen = (word: string) => normaliseAllergens([word]).every((label) => (KNOWN_ALLERGENS as readonly string[]).includes(label));
-
-/** True when the words differ by one typed letter: "panner" and "paneer". */
-function isTypo(a: string, b: string): boolean {
-  if (a.length < 5 || Math.abs(a.length - b.length) > 1) return false;
-  let start = 0;
-  while (start < a.length && a[start] === b[start]) start += 1;
-  let end = 0;
-  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end += 1;
-  return Math.max(a.length, b.length) - start - end <= 1;
-}
+const isKnownAllergen = (word: string) => !unlabelled(normaliseAllergens([word])).length;
 
 export function understand(message: string, vocabulary: Vocabulary): Wish {
   const wish: Wish = { dishWords: [], avoid: [], without: [], uncheckable: [], unknown: [], hasClue: false };
@@ -97,7 +86,7 @@ export function understand(message: string, vocabulary: Vocabulary): Wish {
   if (price) wish.maxPrice = Number(price[1]);
   else if (/\b(cheap(est)?|cheaper|sasta|saste)\b/.test(rest)) wish.sort = "price";
 
-  if (/\bnon[\s-]?veg/.test(rest)) rest = rest.replace(/\bnon[\s-]?veg(etarian)?\b/, " ");
+  if (take(/\bnon[\s-]?veg(?:etarian)?\b/)) wish.nonVeg = true;
   else if (/\b(veg|vegetarian|shakahari)\b/.test(rest)) wish.veg = true;
   if (/\bjain\b/.test(rest)) wish.jain = true;
 
@@ -106,7 +95,7 @@ export function understand(message: string, vocabulary: Vocabulary): Wish {
   }
 
   const amount = rest.match(/\b(\d{1,2})\b/)?.[1]
-    ?? rest.match(/\b(?:ek|do|teen|char|paanch)(?=\s+(?:plates?|log|logon|people)\b)/)?.[0]
+    ?? rest.match(/\b(?:ek|do|teen|char|paanch)(?=\s+(?:plates?|log|logon|people|kar ?do)\b)/)?.[0]
     ?? rest.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/)?.[0];
   if (amount) wish.quantity = NUMBERS[amount] ?? Number(amount);
 
@@ -118,7 +107,7 @@ export function understand(message: string, vocabulary: Vocabulary): Wish {
   }
 
   wish.hasClue = MEAL.test(message.toLowerCase()) || Boolean(
-    wish.dishWords.length || wish.cuisine || wish.restaurant || wish.jain || wish.veg || wish.maxPrice || wish.maxEta ||
+    wish.dishWords.length || wish.cuisine || wish.restaurant || wish.jain || wish.veg || wish.nonVeg || wish.maxPrice || wish.maxEta ||
     wish.minSpice !== undefined || wish.maxSpice !== undefined || wish.avoid.length || wish.without.length || wish.sort);
   return wish;
 

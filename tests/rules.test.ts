@@ -29,8 +29,14 @@ describe("allergens", () => {
   it("knows Fish Fry contains fish although the dataset does not say so", () => {
     expect(dishAllergens({ name: "Fish Fry (Large)", allergens: [] })).toContain("fish");
   });
-  it("fails closed on an allergen the menus never label", () => {
-    expect(dishViolations(dish(), "veg", ["mustard"])[0]?.code).toBe("ALLERGEN_UNVERIFIABLE");
+  it("asks twice about an allergen the menus never label, because blocking it would block every dish", () => {
+    expect(dishViolations(dish(), "veg", ["mustard"])).toEqual([]);
+    expect(secondConfirmationReasons(100, null, ["mustard", "peanut"])).toEqual([expect.stringContaining("do not label mustard,")]);
+    expect(secondConfirmationReasons(100, null, ["peanut"])).toEqual([]);
+  });
+  it("never downgrades a misspelt allergen to a warning", () => {
+    expect(normaliseAllergens(["peenut", "Penuts", "diary", "glutten", "cashw"])).toEqual(["dairy", "gluten", "peanut", "tree_nut"]);
+    expect(normaliseAllergens(["mustard", "sesame", "kiwi"])).toEqual(["kiwi", "mustard", "sesame"]);
   });
   it("reports every reason", () => {
     const codes = dishViolations(dish({ veg_type: "nonveg", allergens: ["shellfish"] }), "veg", ["shellfish"]).map((v) => v.code);
@@ -46,8 +52,9 @@ it("asks twice above ₹2,000 or above budget, not at the limit", () => {
 });
 
 it("splits a query into words and filters", () => {
-  expect(parseQuery("something spicy veg biryanis")).toEqual({ tokens: ["biryani"], veg: true, jain: false, spicy: true, avoid: [] });
-  expect(parseQuery("non-veg biryani")).toMatchObject({ tokens: ["biryani"], veg: false });
+  expect(parseQuery("something spicy veg biryanis")).toEqual({ named: [["biryani"]], tokens: ["biryani"], veg: true, nonveg: false, jain: false, spicy: true, avoid: [] });
+  expect(parseQuery("non-veg biryani")).toMatchObject({ tokens: ["biryani"], veg: false, nonveg: true });
+  expect(parseQuery("10 masala dosa and two idlis")).toMatchObject({ named: [["masala", "dosa"], ["idli"]] });
   expect(parseQuery("jain gluten free")).toMatchObject({ tokens: [], jain: true, avoid: ["gluten"] });
   expect(parseQuery("dosa without dairy, no tree nuts")).toMatchObject({ tokens: ["dosa"], avoid: ["dairy", "tree_nut"] });
   expect(parseQuery("sugar free")).toMatchObject({ tokens: ["sugar", "free"], avoid: [] });

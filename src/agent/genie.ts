@@ -105,7 +105,7 @@ export async function runGenie(user: User, messages: GenieMessage[], onUse?: (mo
     model: models.length ? codeFirst(situation, answers, { onUse, cache }) : answers,
     instructions: systemPrompt({ user, cart, usuals, now: new Date(), language }),
     messages: await convertToModelMessages(messages),
-    tools: await genieTools(client, isExplicitYes(said), said),
+    tools: await genieTools(client, isExplicitYes(said, cart.items.map((item) => item.name)), said),
     stopWhen: isStepCount(12),
     temperature: 0.2,
     maxRetries: 0, // withFallback handles failures

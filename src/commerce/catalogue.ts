@@ -1,7 +1,8 @@
 import { getDb } from "@/db";
 import { DELIVERY_RADIUS_KM, distanceKm, travelMinutes } from "./geo";
-import { dishViolations, KNOWN_ALLERGENS, normaliseAllergens, type Violation } from "./guardrails";
+import { dishViolations, normaliseAllergens, unlabelled, type Violation } from "./guardrails";
 import { TwiggyError, type Diet, type Dish, type Restaurant, type User } from "./types";
+import { isTypo, wordsOf as words } from "./words";
 
 // `description` is deliberately not selected. It is free text written by restaurants and some
 // rows contain prompt injections, so it never reaches a model. Everything useful is structured.
@@ -59,33 +60,44 @@ export interface SearchResult {
 }
 
 interface ParsedQuery {
+  /** One list of words per dish named: "dosa and idli" -> [["dosa"], ["idli"]]. */
+  named: string[][];
+  /** Every word that is not a filter, with numbers, to recognise "Spice House 7". */
   tokens: string[];
   veg: boolean;
+  nonveg: boolean;
   jain: boolean;
   spicy: boolean;
   avoid: string[];
 }
 
-const FILLER = new Set(["a", "an", "the", "some", "something", "food", "dish", "dishes", "meal", "please", "and", "with", "from", "for", "me", "i", "want"]);
-const stem = (word: string) => (word.length > 3 ? word.replace(/s$/, "") : word);
-const words = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(stem);
+const FILLER = new Set(
+  "a an the some something food dish dishe meal please and aur or with from for me i want one two three four five six seven eight nine ten plate people".split(" "));
+/** Everyday words for a cuisine, used only when no menu has the word itself. */
+const CUISINE_WORDS: Record<string, string> = { sweet: "dessert", mithai: "dessert", meetha: "dessert", snack: "street", chaat: "street" };
 
 /** Splits "spicy veg biryani, gluten free" into filters (spicy, veg, avoid gluten) and words to match (biryani). */
 export function parseQuery(query = ""): ParsedQuery {
   const avoid: string[] = [];
+  let nonveg = false;
   const text = query.toLowerCase()
-    .replace(/\bnon[\s-]?veg(etarian)?\b/g, " ")
+    .replace(/\bnon[\s-]?veg(etarian)?\b/g, () => ((nonveg = true), " "))
     .replace(/\b(?:no|without)\s+((?:tree\s)?\w+)|\b((?:tree[\s-])?\w+)[\s-]free\b/g, (phrase, after, before) => {
       const labels = normaliseAllergens([after ?? before]);
-      if (!labels.every((label) => (KNOWN_ALLERGENS as readonly string[]).includes(label))) return phrase;
+      if (unlabelled(labels).length) return phrase;
       avoid.push(...labels);
       return " ";
     });
-  const all = words(text).filter((word) => !FILLER.has(word));
   const flags = { veg: ["veg", "vegetarian"], jain: ["jain"], spicy: ["spicy"] };
+  const isFilter = (word: string) => Object.values(flags).flat().includes(word);
+  const all = words(text).filter((word) => !FILLER.has(word));
   return {
-    tokens: all.filter((word) => !Object.values(flags).flat().includes(word)),
+    named: text.split(/,|&|\b(?:and|aur|or|plus)\b/)
+      .map((part) => words(part).filter((word) => !FILLER.has(word) && !isFilter(word) && !/^\d+$/.test(word)))
+      .filter((part) => part.length > 0),
+    tokens: all.filter((word) => !isFilter(word)),
     veg: all.some((word) => flags.veg.includes(word)),
+    nonveg,
     jain: all.includes("jain"),
     spicy: all.includes("spicy"),
     avoid,
@@ -104,12 +116,19 @@ export function searchCatalogue(
   const allergens = normaliseAllergens([...user.allergens, ...(filters.exclude_allergens ?? []), ...parsed.avoid]);
   const cuisine = filters.cuisine ? words(filters.cuisine).join(" ") : null;
   const minSpice = filters.min_spice ?? (parsed.spicy ? 3 : 0);
+  const menuWords = new Set([...restaurants.flatMap((r) => [...words(r.name), ...words(r.cuisine)]), ...dishes.flatMap((d) => words(d.name))]);
+  const dishWordsOnMenus = new Set([...restaurants.flatMap((r) => words(r.cuisine)), ...dishes.flatMap((d) => words(d.name))]);
+  /** "briyani" -> "biryani", "sweet" -> "dessert". Words on a menu stay as they are. */
+  const onMenu = (word: string) => dishWordsOnMenus.has(word) ? word
+    : CUISINE_WORDS[word] ?? (menuWords.has(word) ? word : [...dishWordsOnMenus].find((known) => isTypo(word, known)) ?? word);
+  const named = parsed.named.map((part) => part.map(onMenu));
   const byRestaurant = Map.groupBy(dishes, (dish) => dish.restaurant_id);
 
   const hidden = new Map<string, { allergy: boolean; count: number }>();
   let hiddenCount = 0;
   const closed: string[] = [];
   const results: RestaurantMatch[] = [];
+  const coverage = new Map<string, number>();
 
   for (const restaurant of restaurants) {
     const distance = distanceKm(user, restaurant);
@@ -122,12 +141,15 @@ export function searchCatalogue(
     const nameMatch = parsed.tokens.length >= 2 && parsed.tokens.every((token) => nameWords.includes(token));
     const travel = travelMinutes(user, restaurant);
     const matches: DishMatch[] = [];
+    const covered = named.map(() => [] as DishMatch[]);
 
     for (const dish of byRestaurant.get(restaurant.id) ?? []) {
       const dishWords = [...words(dish.name), ...words(restaurant.cuisine)];
-      if (!nameMatch && !parsed.tokens.every((token) => dishWords.includes(token))) continue;
+      const fits = named.map((part) => part.every((word) => dishWords.includes(word)));
+      if (!nameMatch && named.length && !fits.includes(true)) continue;
       const eta = dish.prep_minutes + travel;
       if ((filters.veg_only || parsed.veg) && dish.veg_type !== "veg") continue;
+      if (parsed.nonveg && dish.veg_type !== "nonveg") continue;
       if (parsed.jain && !dish.jain_friendly) continue;
       if (filters.max_price !== undefined && dish.price > filters.max_price) continue;
       if (filters.max_eta_minutes !== undefined && eta > filters.max_eta_minutes) continue;
@@ -140,11 +162,13 @@ export function searchCatalogue(
         for (const v of violations) hidden.set(v.message, { allergy: v.code !== "DIET_CONFLICT", count: (hidden.get(v.message)?.count ?? 0) + 1 });
         continue;
       }
-      matches.push({
+      const match: DishMatch = {
         dish_id: dish.id, name: dish.name, price: dish.price, veg_type: dish.veg_type,
         spice_level: dish.spice_level, allergens: dish.allergens, rating: dish.rating, eta_minutes: eta,
         ...(orderedBefore.has(dish.id) ? { ordered_before: true } : {}),
-      });
+      };
+      matches.push(match);
+      fits.forEach((fit, i) => fit && covered[i]!.push(match));
     }
     if (matches.length === 0) continue;
     if (!restaurant.is_open) {
@@ -152,17 +176,22 @@ export function searchCatalogue(
       continue;
     }
     matches.sort(compareDishes(filters.sort));
+    // When several dishes were named, show the best of each before a second one of any.
+    const best = [...new Set(covered.flatMap((list) => list.toSorted(compareDishes(filters.sort)).slice(0, 1)))];
+    const shown = [...best, ...matches.filter((match) => !best.includes(match))];
+    coverage.set(restaurant.id, covered.filter((list) => list.length).length);
     results.push({
       restaurant_id: restaurant.id, name: restaurant.name, cuisine: restaurant.cuisine, rating: restaurant.rating,
       distance_km: Math.round(distance * 10) / 10, open_hours: restaurant.open_hours,
-      matching_dishes: matches.slice(0, 4),
+      matching_dishes: shown.slice(0, 4),
     });
   }
 
   const compare = compareDishes(filters.sort);
-  results.sort((a, b) => compare(a.matching_dishes[0]!, b.matching_dishes[0]!) || b.rating - a.rating);
+  // One order comes from one restaurant, so a place with both the dosa and the idli goes first.
+  results.sort((a, b) => coverage.get(b.restaurant_id)! - coverage.get(a.restaurant_id)! || compare(a.matching_dishes[0]!, b.matching_dishes[0]!) || b.rating - a.rating);
   // "Something spicy" fits many kinds of food, so show the best of each cuisine before a second one of any.
-  const isOpenEnded = !parsed.tokens.length && !cuisine && !filters.sort;
+  const isOpenEnded = !named.length && !cuisine && !filters.sort;
   const ranked = isOpenEnded ? bestOfEachCuisineFirst(results) : results;
   // Allergies first: they matter more than diet when explaining a refusal.
   const reasons = [...hidden].sort(([, a], [, b]) => Number(b.allergy) - Number(a.allergy) || b.count - a.count).slice(0, 3).map(([message]) => message);

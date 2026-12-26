@@ -2,7 +2,7 @@ import type { LanguageModelV4, LanguageModelV4StreamPart } from "@ai-sdk/provide
 import { generateId, readUIMessageStream, toUIMessageStream, type DynamicToolUIPart } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { isPlainYes } from "@/agent/consent";
+import { isExplicitYes } from "@/agent/consent";
 import { runGenie, textOf, type GenieMessage } from "@/agent/genie";
 import { withFallback } from "@/agent/model";
 import { offersFrom, otherOptions, swapText } from "@/agent/options";
@@ -61,8 +61,8 @@ const SPICY = { tool: "search_restaurants", input: { min_spice: 3, max_price: 30
 const ADD = { tool: "add_to_cart", input: (prompt: unknown) => ({ dish_id: JSON.stringify(prompt).match(/"dish_id":"(D\d+)"/)![1]! }) };
 
 describe("reading strict patterns", () => {
-  it.each(["yes", "Yes, place the order", "Yes, I confirm", "ok go ahead", "haan kar do", "yes please!"])("%s is a plain yes", (m) => expect(isPlainYes(m)).toBe(true));
-  it.each(["ok thank you", "sure, show me others", "yes and tell me the total", "yes but make it one", "ok the paneer one", "yes 2", "ok what is the total", ""])("%s is not", (m) => expect(isPlainYes(m)).toBe(false));
+  it.each(["yes", "Yes, place the order", "Yes, I confirm", "ok go ahead", "haan kar do", "yes please!"])("%s is a yes", (m) => expect(isExplicitYes(m)).toBe(true));
+  it.each(["ok thank you", "sure, show me others", "yes and tell me the total", "yes but make it one", "ok the paneer one", "yes 2", "ok what is the total", ""])("%s is not", (m) => expect(isExplicitYes(m)).toBe(false));
   it.each([["the second one", 1], ["first", 0], ["I'll take the third one please", 2], ["the second one but spicier", null], ["second thoughts, cancel", null]])("%s -> %s", (m, n) => expect(positionIn(m)).toBe(n));
   it.each([["show me something spicy", true], ["what's good for dinner?", true], ["recommend something light", true], ["order from Spice House 7, whatever they recommend", false], ["something spicy under 300", false], ["show me my cart", false], ["what is in the masala dosa?", false]])("%s browses: %s", (m, browses) => expect(isBrowsing(m)).toBe(browses));
 });
@@ -149,6 +149,15 @@ describe("code leaves the rest to the AI", () => {
     expect(first.tools[1]!.input).not.toHaveProperty("max_total");
     expect(first.cart).toMatchObject({ max_total: 300, avoid_allergens: ["peanut"] });
   });
+});
+
+it("reads 'do kardo' as two, not as yes", async () => {
+  const say = chat(await makeUser());
+  await say("order something spicy", [{ tool: "search_restaurants", input: { min_spice: 3 } }, ADD]);
+  const two = await say("do kardo");
+  expect([two.ordered, two.aiCalls, two.cart.items[0]!.quantity]).toEqual([false, 0, 2]);
+  const placed = await say(`haan, ${two.cart.items[0]!.name} order kar do`);
+  expect([placed.ordered, placed.aiCalls]).toEqual([true, 0]);
 });
 
 describe("remembering how a sentence was read", () => {
