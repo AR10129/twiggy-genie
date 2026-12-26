@@ -25,6 +25,12 @@ This creates a fresh user and returns `{"token":"..."}`. Send it to `https://twi
 { "mcpServers": { "twiggy": { "url": "https://twiggy-genie-cyan-six.vercel.app/mcp", "headers": { "Authorization": "Bearer TOKEN" } } } }
 ```
 
+**Claude Code**: save this as `.mcp.json` in a folder and start a session there. The `type` is required.
+
+```json
+{ "mcpServers": { "twiggy": { "type": "http", "url": "https://twiggy-genie-cyan-six.vercel.app/mcp", "headers": { "Authorization": "Bearer TOKEN" } } } }
+```
+
 **Claude Desktop**, through the `mcp-remote` bridge:
 
 ```json
@@ -129,7 +135,7 @@ If every AI model is unavailable, Genie answers with a rule-based backup (`src/a
 | Latency per reply | median 0.0 s, p95 0.1 s |
 | Cost per task | $0.00000 (0 tokens in, 0 out) |
 | Model | backup |
-| Run | 2026-12-26 13:07 UTC against http://localhost:3000 |
+| Run | 2026-12-26 13:23 UTC against http://localhost:3000 |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 

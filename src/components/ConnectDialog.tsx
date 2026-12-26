@@ -9,7 +9,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const url = `${window.location.origin}/mcp`;
-  const config = JSON.stringify({ mcpServers: { twiggy: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
+  const config = JSON.stringify({ mcpServers: { twiggy: { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
 
   async function create() {
     try {
