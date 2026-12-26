@@ -4,7 +4,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import { streamFrom } from "./stream";
 
-const DEFAULT_MODELS = "google/gemini-3.5-flash-lite,google/gemini-3.8-flash,groq/openai/gpt-oss-120b";
+const DEFAULT_MODELS = "google/gemini-3.5-flash-lite,groq/openai/gpt-oss-120b,google/gemini-3.8-flash";
 
 /** An overloaded model can hang instead of failing, before its answer or halfway through. Move on after this long without news. */
 const START_TIMEOUT_MS = 10_000;
