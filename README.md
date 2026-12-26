@@ -104,11 +104,11 @@ Each intent gets a fresh user. The runner talks to the app over HTTP, answers "y
 | Task success | 40 of 40 (100%) |
 | Constraint violations | 0 |
 | Average tool calls per task | 2.5 |
-| Average AI calls per task | 2.1. Code answers the other steps |
-| Latency per reply | median 1.9 s, p95 6.4 s |
-| Cost per task | $0.00198 (6068 tokens in, 65 out) |
+| Average AI calls per task | 2.0. Code answers the other steps |
+| Latency per reply | median 1.8 s, p95 9.3 s |
+| Cost per task | $0.00184 (5620 tokens in, 63 out) |
 | Model | gemini-3.5-flash-lite |
-| Run | 2026-12-26 13:40 UTC against https://twiggy-genie-cyan-six.vercel.app. Intents 16, 2, 9, 23 were rerun and replace their first results |
+| Run | 2026-12-26 14:10 UTC against https://twiggy-genie-cyan-six.vercel.app |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 
@@ -117,7 +117,8 @@ No failures in this run.
 
 How to read this:
 
-- The first pass scored 39 of 40. The connection dropped during intent 16, after both of its AI calls had succeeded. It passed when rerun with three others, and the table includes those reruns.
+- This is one full pass with no reruns. The pass before it scored 39 of 40, because one connection dropped after its AI calls had succeeded.
+- The slowest replies depend on the free Gemini tier. The 95th percentile was 4.5 s at midday and 9.3 s in this evening run, when single Gemini calls took up to 5.9 s.
 - Before code took over the simple steps, the same intents needed 3.8 AI calls, a median of 6.6 s per reply and $0.00398 per task.
 - The 40 intents are 13 distinct sentences, and the prompt and tools were improved with them in view. Earlier full runs scored 34 and 37. This shows the known cases work, not a general success rate.
 - `npm run eval:chat` (10 multi-turn and Hinglish checks) also passed.
