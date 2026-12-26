@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, errorText, type CartState, type Profile } from "./api";
 import type { ChatState } from "./Chat";
 import { DishPhoto } from "./DishPhoto";
 
-const STATUS = { ok: "OK", ask: "Ask twice", no: "Stop" };
+export const STATUS = { ok: "OK", ask: "Ask twice", no: "Stop" };
 
 interface Props {
   slip: CartState | null;
@@ -21,7 +21,21 @@ interface Props {
 /** The order slip Genie fills in. The checks come from the server's guardrails. */
 export function CartPanel({ slip, user, chatState, onSlip, onAsk, onEditProfile }: Props) {
   const [error, setError] = useState("");
+  const [groups, setGroups] = useState<{ id: string; host: string; restaurant: string }[]>([]);
   const { cart, checks } = slip ?? {};
+
+  useEffect(() => {
+    api<{ groups: typeof groups }>("/api/groups").then((r) => setGroups(r.groups), () => {});
+  }, []);
+
+  /** The cart becomes the first dishes of an order that friends can join by link. */
+  async function invite() {
+    try {
+      location.href = `/group/${(await api<{ id: string }>("/api/groups", "POST")).id}`;
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
 
   async function setQuantity(dish_id: string, quantity: number) {
     try {
@@ -64,6 +78,7 @@ export function CartPanel({ slip, user, chatState, onSlip, onAsk, onEditProfile 
             {chatState === "waiting"
               ? <button className="primary" onClick={() => onAsk("Yes, place the order")}>Yes, place it</button>
               : <button className="primary" disabled={chatState === "busy"} onClick={() => onAsk("Place the order")}>Review and order</button>}
+            <button className="ghost" disabled={chatState === "busy"} onClick={invite}>Order with friends</button>
           </>
         ) : (
           <>
@@ -74,6 +89,7 @@ export function CartPanel({ slip, user, chatState, onSlip, onAsk, onEditProfile 
         )}
       </section>
       <section className="deliver">
+        {groups.map(({ id, restaurant }) => <p key={id}><a className="link" href={`/group/${id}`}>Open your group order from {restaurant}</a></p>)}
         <p>To {user.address}, {user.city}</p>
         <p><button className="link" onClick={onEditProfile}>Change address, diet or allergies</button></p>
         <p><Link className="link" href="/credits">Photo credits</Link></p>

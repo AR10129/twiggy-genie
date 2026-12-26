@@ -19,7 +19,7 @@ It is one Next.js app. All paths meet in the commerce core, so the rules cannot 
 
 | Folder | Responsibility |
 |---|---|
-| `src/commerce` | Search, cart, orders, lifecycle, guardrails. Knows nothing about MCP or LLMs |
+| `src/commerce` | Search, cart, group orders, orders, lifecycle, guardrails. Knows nothing about MCP or LLMs |
 | `src/mcp` | Exposes the core as 8 typed tools |
 | `src/agent` | Code-first routing, prompt, model fallback, consent gate, AI budget and call log |
 | `src/auth`, `src/db` | Users and tokens; one small SQL interface over Postgres or PGlite |
@@ -37,6 +37,11 @@ erDiagram
   confirmations ||--o| orders : authorises
   orders ||--|{ order_items : contains
   restaurants ||--o{ dishes : serves
+  users ||--o{ groups : hosts
+  groups ||--|{ group_members : has
+  users ||--o{ group_members : joins
+  group_members ||--o{ group_items : picks
+  groups ||--o| orders : becomes
 ```
 
 `orders.confirmation_id` is unique and required, so the database itself refuses an order without a confirmation or two orders from one.
@@ -52,6 +57,18 @@ A prompt that says "always confirm" is a request. A model can forget it or be ta
 Above ₹2,000 or the user's budget, the first `place_order` returns a second id instead of ordering, and the user must agree again.
 
 **What the id does not prove.** It proves a preview happened, not that a person read it. In Genie a second gate closes that gap: `place_order` runs only if the latest user message is a clear yes and the id came from an earlier turn. For other assistants the server cannot see the conversation. There we rely on the tool being marked destructive, which lets clients ask for approval.
+
+## Group orders
+
+The host turns their cart into a group and shares its link. A friend who opens it gives a name, diet and allergies, and gets a guest account. From then on they are an ordinary user.
+
+- **Each dish is checked against the person who will eat it**, with the same guardrail functions as a normal cart. It is checked when added, at preview and at order time, against that person's profile as it is then.
+- **There is still one way to order.** The host's preview returns the usual confirmation id and `placeOrder` accepts it. For a group, its hash also covers who eats what, so swapping dishes between friends needs a new yes even if the total stays the same.
+- **Changes lock the group row**, so a friend cannot add a dish while the host is ordering. `orders.group_id` is unique, so one group becomes at most one order.
+- **Friends do not see each other's diet, allergies or the host's address.** If a dish stops fitting someone, the others see only that it does.
+- The id in the link is random and is the only key to joining, so anyone who gets the link can join. The host can remove people, a group holds 20, and links stop working after a day.
+
+The page asks for updates every three seconds. That is simple and works on any host, at the cost of a short delay. Group orders are only on the web page, because the brief fixes the MCP tools at eight.
 
 ## Where AI is used, and where it is not
 

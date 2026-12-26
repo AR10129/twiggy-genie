@@ -57,7 +57,7 @@ export function OrdersView({ slip, onSlip, onReordered }: Props) {
             {order.items.map((item) => <p key={item.dish_id} className="row"><span>{item.quantity} × {item.name}</span><span>₹{item.unit_price * item.quantity}</span></p>)}
             <hr />
             <p className="total"><span>Total</span><span>₹{order.total}</span></p>
-            <button className="ghost" disabled={busy} onClick={() => orderAgain(order)}>Order again</button>
+            {order.is_group ? <p>Group order</p> : <button className="ghost" disabled={busy} onClick={() => orderAgain(order)}>Order again</button>}
           </li>
         ))}
       </ul>

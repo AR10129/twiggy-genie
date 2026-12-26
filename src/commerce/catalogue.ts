@@ -1,4 +1,4 @@
-import { getDb } from "@/db";
+import { getDb, type Queryable } from "@/db";
 import { DELIVERY_RADIUS_KM, distanceKm, travelMinutes } from "./geo";
 import { dishViolations, normaliseAllergens, unlabelled, type Violation } from "./guardrails";
 import { TwiggyError, type Diet, type Dish, type Restaurant, type User } from "./types";
@@ -8,9 +8,9 @@ import { isTypo, wordsOf as words } from "./words";
 // rows contain prompt injections, so it never reaches a model. Everything useful is structured.
 const RESTAURANT_COLUMNS = "id, name, city, cuisine, lat, lng, rating, open_hours, is_open, price_band";
 
-export async function findRestaurant(id: string): Promise<Restaurant> {
-  const db = await getDb();
-  const [row] = await db.query<Restaurant>(`SELECT ${RESTAURANT_COLUMNS} FROM restaurants WHERE id = $1`, [id]);
+/** Inside a transaction, pass its connection: a second one could wait for the first forever. */
+export async function findRestaurant(id: string, q?: Queryable): Promise<Restaurant> {
+  const [row] = await (q ?? await getDb()).query<Restaurant>(`SELECT ${RESTAURANT_COLUMNS} FROM restaurants WHERE id = $1`, [id]);
   if (!row) throw new TwiggyError("RESTAURANT_NOT_FOUND", `No restaurant with id ${id}.`);
   return row;
 }
@@ -233,7 +233,7 @@ export async function searchRestaurants(user: User, filters: SearchFilters): Pro
     db.query<Restaurant>(`SELECT ${RESTAURANT_COLUMNS} FROM restaurants WHERE city = $1`, [user.city]),
     db.query<Dish>("SELECT d.* FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.city = $1", [user.city]),
     db.query<{ dish_id: string }>(
-      "SELECT DISTINCT i.dish_id FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.user_id = $1 AND o.cancelled_at IS NULL", [user.id]),
+      "SELECT DISTINCT i.dish_id FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.user_id = $1 AND o.cancelled_at IS NULL AND o.group_id IS NULL", [user.id]),
   ]);
   return searchCatalogue(restaurants, dishes, user, filters, new Set(past.map((row) => row.dish_id)));
 }

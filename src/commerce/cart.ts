@@ -47,6 +47,11 @@ export async function loadCart(q: Queryable, user: User): Promise<LoadedCart> {
         [cart.restaurant_id],
       )
     : [];
+  return summarise(user, restaurant, dishes, cart);
+}
+
+/** Adds up dishes delivered to `user`. */
+export function summarise(user: User, restaurant: Restaurant | null, dishes: LoadedCart["dishes"], limits?: Pick<CartRow, "avoid_allergens" | "max_total">): LoadedCart {
   const items = dishes.map((d) => ({
     dish_id: d.id, name: d.name, quantity: d.quantity, unit_price: d.price,
     line_total: d.price * d.quantity, spice_level: d.spice_level,
@@ -59,8 +64,8 @@ export async function loadCart(q: Queryable, user: User): Promise<LoadedCart> {
       items,
       total: items.reduce((sum, item) => sum + item.line_total, 0),
       eta_minutes: restaurant ? prep + travel : null,
-      avoid_allergens: cart?.avoid_allergens ?? [],
-      max_total: cart?.max_total ?? null,
+      avoid_allergens: limits?.avoid_allergens ?? [],
+      max_total: limits?.max_total ?? null,
     },
     restaurant, dishes, prepMinutes: prep, travelMinutes: travel,
   };
@@ -115,7 +120,7 @@ export function assertCartIsOrderable(user: User, cart: LoadedCart): asserts car
   }
 }
 
-function assertRestaurantCanDeliver(user: User, restaurant: Restaurant): void {
+export function assertRestaurantCanDeliver(user: User, restaurant: Restaurant): void {
   if (!restaurant.is_open) {
     throw new TwiggyError("RESTAURANT_CLOSED", `${restaurant.name} is closed and cannot take orders.`);
   }
@@ -127,7 +132,7 @@ function assertRestaurantCanDeliver(user: User, restaurant: Restaurant): void {
   }
 }
 
-function assertDishIsSafe(dish: Dish, user: User, allergens: readonly string[]): void {
+export function assertDishIsSafe(dish: Dish, user: User, allergens: readonly string[]): void {
   const violations = dishViolations(dish, user.diet, allergens);
   const [first] = violations;
   if (first) {

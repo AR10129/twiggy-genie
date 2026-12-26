@@ -12,6 +12,12 @@ export async function startSession(user: User): Promise<void> {
   });
 }
 
+/** For pages that also work before joining or logging in. */
+export const maybeUser = (request: Request) => requireUser(request).catch((error) => {
+  if (error instanceof TwiggyError && error.code === "UNAUTHENTICATED") return null;
+  throw error;
+});
+
 /** Browser session cookie, or an MCP bearer token for scripts such as the eval runner. */
 export async function requireUser(request: Request): Promise<User> {
   const bearer = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];

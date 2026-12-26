@@ -63,6 +63,32 @@ CREATE TABLE IF NOT EXISTS confirmations (
   used_at      timestamptz
 );
 
+-- An order several people fill in through a shared link. The id is the secret in that link.
+CREATE TABLE IF NOT EXISTS groups (
+  id text PRIMARY KEY,
+  host_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  restaurant_id text NOT NULL REFERENCES restaurants(id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS groups_host ON groups (host_id);
+CREATE TABLE IF NOT EXISTS group_members (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  group_id text NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  avoid_allergens text[] NOT NULL DEFAULT '{}',  -- the host's limits move here from their cart
+  max_total integer,
+  joined_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (group_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS group_members_user ON group_members (user_id);
+CREATE TABLE IF NOT EXISTS group_items (
+  member_id uuid NOT NULL REFERENCES group_members(id) ON DELETE CASCADE,
+  dish_id text NOT NULL REFERENCES dishes(id),
+  quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 50),
+  PRIMARY KEY (member_id, dish_id)
+);
+ALTER TABLE confirmations ADD COLUMN IF NOT EXISTS group_id text REFERENCES groups(id) ON DELETE CASCADE;
+
 -- Status is not stored: it is derived from placed_at (see commerce/lifecycle.ts).
 CREATE TABLE IF NOT EXISTS orders (
   id text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -71,6 +97,8 @@ CREATE TABLE IF NOT EXISTS orders (
   total integer NOT NULL, prep_minutes integer NOT NULL, travel_minutes integer NOT NULL,
   address text NOT NULL, placed_at timestamptz NOT NULL DEFAULT now(), cancelled_at timestamptz
 );
+-- Unique, so the database itself refuses to order one group twice.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS group_id text UNIQUE REFERENCES groups(id);
 CREATE INDEX IF NOT EXISTS orders_user ON orders (user_id, placed_at DESC);
 CREATE TABLE IF NOT EXISTS order_items (
   order_id text NOT NULL REFERENCES orders(id) ON DELETE CASCADE,

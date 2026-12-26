@@ -3,7 +3,7 @@ import { TwiggyError } from "@/commerce/types";
 
 const STATUS: Record<string, number> = {
   BAD_LOGIN: 401, UNAUTHENTICATED: 401, EMAIL_TAKEN: 409, RATE_LIMITED: 429,
-  RESTAURANT_NOT_FOUND: 404, DISH_NOT_FOUND: 404, ORDER_NOT_FOUND: 404, NO_ORDERS: 404,
+  RESTAURANT_NOT_FOUND: 404, DISH_NOT_FOUND: 404, ORDER_NOT_FOUND: 404, NO_ORDERS: 404, GROUP_NOT_FOUND: 404,
 };
 
 /** Runs a route handler and turns known failures into clean JSON errors. */

@@ -3,10 +3,8 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { CITIES, resolveCity } from "@/commerce/geo";
 import { normaliseAllergens } from "@/commerce/guardrails";
-import { DIETS, TwiggyError, type User } from "@/commerce/types";
+import { DIETS, TwiggyError, USER_COLUMNS, type User } from "@/commerce/types";
 import { hashPassword, verifyPassword } from "./passwords";
-
-const USER_COLUMNS = "u.id, u.email, u.name, u.kind, u.address, u.city, u.lat, u.lng, u.diet, u.allergens, u.budget";
 
 const city = z.string().transform((value, ctx) => {
   const match = resolveCity(value);
@@ -49,6 +47,11 @@ async function insertUser(fields: ProfileInput & { email: string; name: string; 
 
 export async function signUp(input: z.output<typeof signupSchema>): Promise<User> {
   return insertUser({ ...input, kind: "member", passwordHash: await hashPassword(input.password) });
+}
+
+/** An account without a login of its own. It lives as long as the browser's session. */
+export async function signUpGuest(profile: ProfileInput & { name: string; address: string }): Promise<User> {
+  return insertUser({ ...profile, kind: "member", passwordHash: null, email: `guest-${randomBytes(8).toString("hex")}@guest.example` });
 }
 
 /** A fresh, isolated user for the organisers' automated tests. It has no password. */
@@ -132,6 +135,7 @@ export async function deleteExpired(): Promise<void> {
   await db.query("DELETE FROM auth_tokens WHERE expires_at < now()");
   // Test users are out of reach once their 7-day tokens expire. Their carts and orders go with them.
   await db.query("DELETE FROM users u WHERE kind = 'eval' AND created_at < now() - interval '8 days' AND NOT EXISTS (SELECT 1 FROM auth_tokens t WHERE t.user_id = u.id)");
+  await db.query("DELETE FROM groups g WHERE created_at < now() - interval '2 days' AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.group_id = g.id)");
   await db.query("DELETE FROM filter_cache WHERE created_at < now() - interval '7 days'");
   await db.query("DELETE FROM ai_calls WHERE at < now() - interval '60 days'");
 }

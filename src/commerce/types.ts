@@ -15,6 +15,9 @@ export interface User {
   budget: number | null;
 }
 
+/** Everything in User, for a query that names the users table `u`. The password hash is left out on purpose. */
+export const USER_COLUMNS = "u.id, u.email, u.name, u.kind, u.address, u.city, u.lat, u.lng, u.diet, u.allergens, u.budget";
+
 export interface Restaurant {
   id: string;
   name: string;

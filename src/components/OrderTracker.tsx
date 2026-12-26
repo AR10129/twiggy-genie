@@ -8,18 +8,19 @@ const STEPS = [["PLACED", "Placed"], ["ACCEPTED", "Accepted"], ["PREPARING", "Pr
 
 const HEADLINE = { PLACED: "Likh liya.", ACCEPTED: "Likh liya.", PREPARING: "Ban raha hai.", OUT_FOR_DELIVERY: "Aa raha hai.", DELIVERED: "Aa gaya!", CANCELLED: "Cancelled." };
 
-/** Live order card inside the chat. The server pushes changes over SSE. */
-export function OrderTracker({ initial }: { initial: OrderView }) {
-  const [order, setOrder] = useState(initial);
+/** Live order card. The server pushes changes over SSE. Friends in a group order get `readOnly`: their page brings the updates. */
+export function OrderTracker({ initial, readOnly = false }: { initial: OrderView; readOnly?: boolean }) {
+  const [latest, setOrder] = useState(initial);
+  const order = readOnly ? initial : latest;
   const [error, setError] = useState("");
   const done = order.status === "DELIVERED" || order.status === "CANCELLED";
 
   useEffect(() => {
-    if (done) return;
+    if (done || readOnly) return;
     const events = new EventSource(`/api/orders/${order.order_id}/events`);
     events.onmessage = (event) => setOrder(JSON.parse(event.data));
     return () => events.close();
-  }, [order.order_id, done]);
+  }, [order.order_id, done, readOnly]);
 
   async function cancel() {
     try {
@@ -49,7 +50,7 @@ export function OrderTracker({ initial }: { initial: OrderView }) {
             })}</ol>
           </>
         )}
-        {["PLACED", "ACCEPTED", "PREPARING"].includes(order.status) && <button className="link" onClick={cancel}>Cancel order</button>}
+        {!readOnly && ["PLACED", "ACCEPTED", "PREPARING"].includes(order.status) && <button className="link" onClick={cancel}>Cancel order</button>}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
     </div>
