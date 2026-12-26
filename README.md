@@ -4,29 +4,31 @@ Order food in plain language, from Twiggy's own chat or from any AI assistant th
 
 > "Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian."
 
+**Live:** https://twiggy-genie-cyan-six.vercel.app (choose "Try it as a guest")
+
 Built for India AI Open, Round 2 (AI Engineer, Build). Design and trade-offs are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Get a test token
 
 ```bash
-curl -X POST https://YOUR-APP/api/eval/token -H "Content-Type: application/json" \
+curl -X POST https://twiggy-genie-cyan-six.vercel.app/api/eval/token -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-This creates a fresh user and returns `{"token":"..."}`. Send it to `https://YOUR-APP/mcp` as `Authorization: Bearer <token>`. Tokens last 7 days.
+This creates a fresh user and returns `{"token":"..."}`. Send it to `https://twiggy-genie-cyan-six.vercel.app/mcp` as `Authorization: Bearer <token>`. Tokens last 7 days.
 
 ## Connect an MCP client
 
 **Cursor**, or any client that supports headers:
 
 ```json
-{ "mcpServers": { "twiggy": { "url": "https://YOUR-APP/mcp", "headers": { "Authorization": "Bearer TOKEN" } } } }
+{ "mcpServers": { "twiggy": { "url": "https://twiggy-genie-cyan-six.vercel.app/mcp", "headers": { "Authorization": "Bearer TOKEN" } } } }
 ```
 
 **Claude Desktop**, through the `mcp-remote` bridge:
 
 ```json
-{ "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "https://YOUR-APP/mcp", "--header", "Authorization: Bearer TOKEN"] } } }
+{ "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "https://twiggy-genie-cyan-six.vercel.app/mcp", "--header", "Authorization: Bearer TOKEN"] } } }
 ```
 
 **MCP Inspector**: run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, and enter the URL and bearer token.
@@ -93,10 +95,10 @@ Each intent gets a fresh user. The runner talks to the app over HTTP, answers "y
 | Constraint violations | 0 |
 | Average tool calls per task | 2.4 |
 | Average AI calls per task | 2.0. Code answers the other steps |
-| Latency per reply | median 2.0 s, p95 5.2 s |
-| Cost per task | $0.00174 (5269 tokens in, 64 out) |
+| Latency per reply | median 1.8 s, p95 4.5 s |
+| Cost per task | $0.00172 (5204 tokens in, 62 out) |
 | Model | gemini-3.5-flash-lite |
-| Run | 2026-12-26 09:57 UTC against http://localhost:3000. Intents 2 were rerun and replace their first results |
+| Run | 2026-12-26 11:35 UTC against https://twiggy-genie-cyan-six.vercel.app |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 
