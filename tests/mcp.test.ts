@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { POST } from "@/app/mcp/route";
+import { issueToken } from "@/auth/users";
 import type { Db } from "@/db";
 import type { Dish } from "@/commerce/types";
 import { connect, makeUser, useTestDb } from "./helpers";
@@ -49,7 +51,10 @@ describe("confirmation id", () => {
     const id = { confirmation_id: preview.confirmation_id };
     const replies = await Promise.all([call("place_order", id), call("place_order", id)]);
     expect(replies.filter((r) => r.ok)).toHaveLength(1);
-    expect(replies.find((r) => !r.ok)?.error_code).toBe("CONFIRMATION_USED");
+    // The loser of the race is told which order exists, so a retrying client does not order again.
+    const refused = replies.find((r) => !r.ok)!;
+    expect(refused.error_code).toBe("CONFIRMATION_USED");
+    expect(refused.details.order_id).toBe(replies.find((r) => r.ok)!.order.order_id);
   });
   it("expires", async () => {
     const { call, preview } = await previewed({}, "D0001");
@@ -212,4 +217,35 @@ it("edits quantities and removes dishes", async () => {
   expect((await call("add_to_cart", { dish_id: "D0001", quantity: 2, mode: "set" })).cart.total).toBe(686);
   expect((await call("add_to_cart", { dish_id: "D0001", quantity: 0, mode: "set" })).cart.items).toHaveLength(0);
   expect((await call("preview_order")).error_code).toBe("CART_EMPTY");
+});
+
+describe("search ranking", () => {
+  it("puts the best dish of each cuisine first when the request is open", async () => {
+    const { call } = await connect(await makeUser({ diet: "veg" }));
+    const { restaurants } = await call("search_restaurants", { min_spice: 3, max_price: 300 });
+    const cuisines = restaurants.slice(0, 3).map((r: { cuisine: string }) => r.cuisine);
+    expect(new Set(cuisines).size).toBe(3);
+    expect(await call("search_restaurants", { min_spice: 3, max_price: 300 })).toMatchObject({ restaurants }); // same answer every time
+  });
+
+  it("puts a dish the user has ordered before first", async () => {
+    const { call } = await connect(await makeUser({ diet: "veg" }));
+    const { restaurants } = await call("search_restaurants", { min_spice: 3 });
+    const dish = restaurants.at(-1).matching_dishes.at(-1);
+    await call("add_to_cart", { dish_id: dish.dish_id });
+    await call("place_order", { confirmation_id: (await call("preview_order")).confirmation_id });
+    const again = await call("search_restaurants", { min_spice: 3 });
+    expect(again.restaurants[0].matching_dishes[0]).toMatchObject({ dish_id: dish.dish_id, ordered_before: true });
+  });
+});
+
+it("rate limits one runaway client, not the others", async () => {
+  const [busy, calm] = [await issueToken((await makeUser()).id, "mcp", 1), await issueToken((await makeUser()).id, "mcp", 1)];
+  const ping = (token: string) => POST(new Request("http://x/mcp", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) }));
+  expect((await ping(busy)).status).toBe(200);
+  await db.query("UPDATE rate_limits SET hits = 300 WHERE key LIKE 'mcp:%'");
+  const refused = await ping(busy);
+  expect(refused.status).toBe(429);
+  expect(refused.headers.get("retry-after")).toBe("60");
+  expect((await ping(calm)).status).toBe(200);
 });

@@ -89,3 +89,16 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   key text NOT NULL, window_start timestamptz NOT NULL, hits integer NOT NULL,
   PRIMARY KEY (key, window_start)
 );
+
+-- One row per call to an AI model. The daily spending cap is a sum over this table.
+CREATE TABLE IF NOT EXISTS ai_calls (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),
+  user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  model text NOT NULL, ms integer NOT NULL,
+  input_tokens integer NOT NULL, cached_tokens integer NOT NULL, output_tokens integer NOT NULL,
+  cost_usd double precision NOT NULL, error text
+);
+CREATE INDEX IF NOT EXISTS ai_calls_at ON ai_calls (at);
+
+-- How the AI read a sentence: search filters only. Results, prices and safety checks are never cached.
+CREATE TABLE IF NOT EXISTS filter_cache (key text PRIMARY KEY, filters jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now());

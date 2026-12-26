@@ -37,6 +37,8 @@ export interface DishMatch {
   allergens: string[];
   rating: number;
   eta_minutes: number;
+  /** True when this user has ordered the dish before. */
+  ordered_before?: boolean;
 }
 export interface RestaurantMatch {
   restaurant_id: string;
@@ -96,6 +98,7 @@ export function searchCatalogue(
   dishes: readonly Dish[],
   user: Pick<User, "lat" | "lng" | "diet" | "allergens">,
   filters: SearchFilters,
+  orderedBefore: ReadonlySet<string> = new Set(),
 ): SearchResult {
   const parsed = parseQuery(filters.query);
   const allergens = normaliseAllergens([...user.allergens, ...(filters.exclude_allergens ?? []), ...parsed.avoid]);
@@ -140,6 +143,7 @@ export function searchCatalogue(
       matches.push({
         dish_id: dish.id, name: dish.name, price: dish.price, veg_type: dish.veg_type,
         spice_level: dish.spice_level, allergens: dish.allergens, rating: dish.rating, eta_minutes: eta,
+        ...(orderedBefore.has(dish.id) ? { ordered_before: true } : {}),
       });
     }
     if (matches.length === 0) continue;
@@ -157,14 +161,22 @@ export function searchCatalogue(
 
   const compare = compareDishes(filters.sort);
   results.sort((a, b) => compare(a.matching_dishes[0]!, b.matching_dishes[0]!) || b.rating - a.rating);
+  // "Something spicy" fits many kinds of food, so show the best of each cuisine before a second one of any.
+  const isOpenEnded = !parsed.tokens.length && !cuisine && !filters.sort;
+  const ranked = isOpenEnded ? bestOfEachCuisineFirst(results) : results;
   // Allergies first: they matter more than diet when explaining a refusal.
   const reasons = [...hidden].sort(([, a], [, b]) => Number(b.allergy) - Number(a.allergy) || b.count - a.count).slice(0, 3).map(([message]) => message);
   return {
-    restaurants: results.slice(0, filters.limit ?? 5),
+    restaurants: ranked.slice(0, filters.limit ?? 5),
     hidden_unsafe: { count: hiddenCount, reasons },
     closed_matches: closed,
     alternatives: results.length ? [] : findAlternatives(restaurants, dishes, user, filters),
   };
+}
+
+function bestOfEachCuisineFirst(results: RestaurantMatch[]): RestaurantMatch[] {
+  const isBest = (match: RestaurantMatch) => match.cuisine !== "Desserts" && results.find((r) => r.cuisine === match.cuisine) === match;
+  return [...results.filter(isBest), ...results.filter((match) => !isBest(match))];
 }
 
 /** Drops the dish words, then the cuisine. Price, time, rating, diet and allergy limits always stay. */
@@ -176,21 +188,25 @@ function findAlternatives(...[restaurants, dishes, user, filters]: Parameters<ty
   return matches.map((match) => ({ ...match, matching_dishes: match.matching_dishes.slice(0, 2) }));
 }
 
-function compareDishes(sort: SearchFilters["sort"] = "rating") {
+/** By default: dishes the user has ordered before, then rating, speed and price. The id settles exact ties, so the order never varies. */
+function compareDishes(sort?: SearchFilters["sort"]) {
   return (a: DishMatch, b: DishMatch) => {
-    if (sort === "price") return a.price - b.price || b.rating - a.rating;
-    if (sort === "eta") return a.eta_minutes - b.eta_minutes || b.rating - a.rating;
-    return b.rating - a.rating || a.price - b.price;
+    const wanted = sort === "price" ? a.price - b.price
+      : sort === "eta" ? a.eta_minutes - b.eta_minutes
+      : sort ? 0 : Number(b.ordered_before ?? false) - Number(a.ordered_before ?? false);
+    return wanted || b.rating - a.rating || a.eta_minutes - b.eta_minutes || a.price - b.price || a.dish_id.localeCompare(b.dish_id);
   };
 }
 
 export async function searchRestaurants(user: User, filters: SearchFilters): Promise<SearchResult> {
   const db = await getDb();
-  const [restaurants, dishes] = await Promise.all([
+  const [restaurants, dishes, past] = await Promise.all([
     db.query<Restaurant>(`SELECT ${RESTAURANT_COLUMNS} FROM restaurants WHERE city = $1`, [user.city]),
     db.query<Dish>("SELECT d.* FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.city = $1", [user.city]),
+    db.query<{ dish_id: string }>(
+      "SELECT DISTINCT i.dish_id FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.user_id = $1 AND o.cancelled_at IS NULL", [user.id]),
   ]);
-  return searchCatalogue(restaurants, dishes, user, filters);
+  return searchCatalogue(restaurants, dishes, user, filters, new Set(past.map((row) => row.dish_id)));
 }
 
 export interface MenuDish extends Dish {

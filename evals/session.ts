@@ -32,8 +32,8 @@ export async function openSession(base: string, profile: Intent["profile"], rpm?
       const parts = message?.parts ?? [];
       const tools = parts.filter((p): p is DynamicToolUIPart => p.type === "dynamic-tool")
         .map((t) => ({ name: t.toolName, input: t.input, output: (t.state === "output-available" ? t.output : { ok: false }) as Record<string, any> }));
-      // One model call per tool call plus the final answer. The wait is not counted in latency.
-      if (rpm) await new Promise((resolve) => setTimeout(resolve, ((tools.length + 1) * 60_000) / rpm));
+      // The wait is not counted in latency.
+      if (rpm) await new Promise((resolve) => setTimeout(resolve, ((message?.metadata?.aiCalls ?? tools.length + 1) * 60_000) / rpm));
       return { reply: parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim(), tools, meta: message?.metadata ?? {} };
     },
   };

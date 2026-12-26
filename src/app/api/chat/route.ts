@@ -1,5 +1,7 @@
 import { consumeStream, createUIMessageStreamResponse, generateId, toUIMessageStream } from "ai";
 import { z } from "zod";
+import { BACKUP } from "@/agent/backup/name";
+import { RULES } from "@/agent/code-first";
 import { runGenie, type GenieMessage } from "@/agent/genie";
 import { route } from "@/app/api/http";
 import { requireUser } from "@/app/api/session";
@@ -47,8 +49,8 @@ export const POST = (request: Request) =>
 
     const started = Date.now();
     const history: GenieMessage[] = [...(await loadChat(user.id)), { id: generateId(), role: "user", parts: [{ type: "text", text }] }];
-    const models = new Set<string>();
-    const result = await runGenie(user, recent(history), (id) => models.add(id));
+    const used: string[] = [];
+    const result = await runGenie(user, recent(history), (id) => used.push(id));
 
     return createUIMessageStreamResponse({
       stream: toUIMessageStream<any, GenieMessage>({
@@ -58,7 +60,7 @@ export const POST = (request: Request) =>
         sendReasoning: false,
         messageMetadata: ({ part }) =>
           part.type === "finish"
-            ? { inputTokens: part.totalUsage.inputTokens, outputTokens: part.totalUsage.outputTokens, latencyMs: Date.now() - started, models: [...models] }
+            ? { inputTokens: part.totalUsage.inputTokens, outputTokens: part.totalUsage.outputTokens, latencyMs: Date.now() - started, models: [...new Set(used)], aiCalls: used.filter((id) => id !== RULES && id !== BACKUP).length }
             : undefined,
         onError: (error) => {
           console.error("Genie failed", error);

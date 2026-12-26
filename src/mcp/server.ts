@@ -42,7 +42,7 @@ const dishFields = {
 
 const restaurantMatchSchema = z.object({
   restaurant_id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(), distance_km: z.number(),
-  open_hours: z.string(), matching_dishes: z.array(z.object({ ...dishFields, eta_minutes: z.number() })),
+  open_hours: z.string(), matching_dishes: z.array(z.object({ ...dishFields, eta_minutes: z.number(), ordered_before: z.boolean().optional() })),
 });
 
 function reply(message: string, data: Record<string, unknown> = {}): CallToolResult {
@@ -78,7 +78,7 @@ export function createTwiggyServer(user: User): McpServer {
   server.registerTool("search_restaurants", {
     title: "Search restaurants and dishes",
     description:
-      "Find open restaurants that deliver to the user, each with its best matching dishes. Results already respect the user's diet and allergies. " +
+      "Find open restaurants that deliver to the user, each with its best matching dishes. Results already respect the user's diet and allergies, and come best first. " +
       "If nothing matches, tell the user why (hidden_unsafe lists dishes withheld for safety) and offer something from alternatives.",
     inputSchema: {
       query: z.string().max(120).optional().describe("Dish or restaurant words, e.g. 'chicken biryani'. Omit it when browsing by filters"),

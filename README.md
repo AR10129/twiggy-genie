@@ -74,7 +74,10 @@ npm run dev                  # http://localhost:3000
 | G1 | Streaming replies with an expandable tool trace | Done |
 | G2 | Remembers usual orders | Done |
 | G3 | Live order tracking in the chat (SSE) | Done |
+| Extra | Simple steps ("yes", "make it two", "my usual") answered by code, without AI | Done |
+| Extra | Names dishes from other cuisines next to its pick, one tap to swap | Done |
 | Extra | Keeps taking orders when no AI model is available | Done |
+| Extra | Daily AI spending cap, log of every AI call, rate limits | Done |
 | Bonus | Voice in and out (browsers with speech support, such as Chrome) | Done |
 | Bonus | Hinglish, including "haan, kar do" as a yes | Done |
 | Bonus | Group orders, weather suggestions | Not built |
@@ -89,10 +92,11 @@ Each intent gets a fresh user. The runner talks to the app over HTTP, answers "y
 | Task success | 40 of 40 (100%) |
 | Constraint violations | 0 |
 | Average tool calls per task | 2.4 |
-| Latency per reply | median 6.6 s, p95 14.7 s |
-| Cost per task | $0.00398 (12217 tokens in, 126 out) |
+| Average AI calls per task | 2.0. Code answers the other steps |
+| Latency per reply | median 2.0 s, p95 5.2 s |
+| Cost per task | $0.00174 (5269 tokens in, 64 out) |
 | Model | gemini-3.5-flash-lite |
-| Run | 2026-12-25 18:22 UTC against http://localhost:3000. Intents 28, 29, 30, 37 were rerun and replace their first results |
+| Run | 2026-12-26 09:57 UTC against http://localhost:3000. Intents 2 were rerun and replace their first results |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 
@@ -101,7 +105,8 @@ No failures in this run.
 
 How to read this:
 
-- The first pass scored 39 of 40, but Gemini was unavailable for four intents and the fallbacks answered them. Those four were rerun so that the table describes one model. The miss was the Groq model asking for a cuisine instead of choosing one (intent 28).
+- The first pass scored 40 of 40. Gemini was overloaded once, so the Groq fallback answered intent 2. It was rerun so that the table describes one model.
+- Before code took over the simple steps, the same intents needed 3.8 AI calls, a median of 6.6 s per reply and $0.00398 per task.
 - The 40 intents are 13 distinct sentences, and the prompt and tools were improved with them in view. Earlier full runs scored 34 and 37. This shows the known cases work, not a general success rate.
 - `npm run eval:chat` (10 multi-turn and Hinglish checks) also passed.
 
@@ -115,10 +120,11 @@ If every AI model is unavailable, Genie answers with a rule-based backup (`src/a
 | Task success | 40 of 40 (100%) |
 | Constraint violations | 0 |
 | Average tool calls per task | 2.1 |
+| Average AI calls per task | 0.0. Code answers the other steps |
 | Latency per reply | median 0.1 s, p95 0.2 s |
 | Cost per task | $0.00000 (0 tokens in, 0 out) |
 | Model | backup |
-| Run | 2026-12-25 17:30 UTC against http://localhost:3000 |
+| Run | 2026-12-26 09:45 UTC against http://localhost:3000 |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 
@@ -133,8 +139,8 @@ What failed along the way, and what changed, is in [evals/FAILURES.md](evals/FAI
 
 | Where | How AI was used | How it was checked |
 |---|---|---|
-| Code | Written with Claude Code from the brief | Type checks, 80+ automated tests, a real MCP client |
+| Code | Written with Claude Code from the brief | Type checks, 160+ automated tests, a real MCP client |
 | Dataset review | Claude Code profiled the data and found unlabelled fish, 8 poisoned descriptions and impossible intents | Each finding became a test or an eval rule |
 | Eval checker | The first version passed any safe dish, so "chicken biryani" was satisfied by paneer biryani | Tightened to compare the cart with the request |
-| Genie at runtime | Understands requests, picks dishes, writes replies | Every action goes through the coded rules |
-| Not used | Diet, allergy, price, ETA and confirmation logic | Plain code, because it must be right every time |
+| Genie at runtime | Understands requests, picks from ranked dishes, writes replies that code cannot | Every action goes through the coded rules |
+| Not used | Diet, allergy, price, ETA, ranking and confirmation logic; simple replies | Plain code, because it must be right every time |

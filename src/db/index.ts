@@ -15,12 +15,15 @@ export interface Db extends Queryable {
 /** Hosted Postgres (Neon in production). */
 export async function openPostgres(connectionString: string): Promise<Db> {
   const { default: pg } = await import("pg");
-  const pool = new pg.Pool({ connectionString, max: 5 });
+  const pool = new pg.Pool({ connectionString, max: 5, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000, query_timeout: 15_000 });
+  // Neon closes idle connections. Without a listener that error would crash the server; the pool replaces the connection by itself.
+  pool.on("error", (error) => console.warn("Idle database connection lost:", error.message));
   return {
     query: async <T>(sql: string, params?: unknown[]) => (await pool.query(sql, params)).rows as T[],
     exec: async (sql) => void (await pool.query(sql)),
     async tx(fn) {
       const client = await pool.connect();
+      let broken: Error | undefined;
       try {
         await client.query("BEGIN");
         const result = await fn({
@@ -29,10 +32,11 @@ export async function openPostgres(connectionString: string): Promise<Db> {
         await client.query("COMMIT");
         return result;
       } catch (error) {
-        await client.query("ROLLBACK");
+        // If the rollback fails too, the connection is unusable. Drop it, and report the first error.
+        await client.query("ROLLBACK").catch((failure: Error) => (broken = failure));
         throw error;
       } finally {
-        client.release();
+        client.release(broken);
       }
     },
   };

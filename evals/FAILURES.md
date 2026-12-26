@@ -78,3 +78,9 @@ Real failures found while building, newest last. Results after the changes are i
 
 - **Seen:** with Gemini briefly down, `gpt-oss-120b` answered "a vegetarian dinner without dairy under 350" by asking for a cuisine.
 - **Not changed:** the prompt already says a diet or price is enough to act on, and Gemini follows it. A question is a safe miss, so tuning the prompt for a rarely used fallback was not worth the risk to the main model.
+
+## 14. "without dairy under 350" lost its price limit (intent 14)
+
+- **Seen:** the backup previewed a ₹483 dish. Every earlier run passed only because the top-rated dish happened to be cheap. A new ranking put another dish first.
+- **Cause:** after reading "without dairy", the parser moved the leftover word "under" to the end of the sentence, away from "350".
+- **Change:** leftovers stay in place. Tested with three phrasings. The AI path now uses the same parser to enforce stated limits, so it gains from this too.

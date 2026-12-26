@@ -8,3 +8,15 @@ const NOT_YES = /\b(no|nope|nah|not|don'?t|do not|cancel|stop|wait|instead|chang
 export function isExplicitYes(message: string): boolean {
   return YES.test(message) && !NOT_YES.test(message);
 }
+
+const YES_WORDS = new Set((
+  "yes yep yeah yup ya sure ok okay confirm confirmed i go ahead place it the this my order do proceed please pls now " +
+  "haan han haanji ha ji theek thik hai kar kardo karo mangwa mangwado bilkul chalega genie bhai"
+).split(" "));
+
+/**
+ * A yes with nothing else in it. Only this lets code order without asking the AI what the message meant,
+ * so "ok, what is the total" or "sure, show me others" still go to the AI.
+ */
+export const isPlainYes = (message: string): boolean =>
+  isExplicitYes(message) && (message.toLowerCase().match(/[\p{L}\p{M}']+|\d+/gu) ?? []).every((word) => YES_WORDS.has(word));

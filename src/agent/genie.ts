@@ -7,17 +7,21 @@ import type { User } from "@/commerce/types";
 import { getDb } from "@/db";
 import { createTwiggyServer } from "@/mcp/server";
 import { backupModel } from "./backup/model";
-import type { Vocabulary } from "./backup/understand";
+import { understand, type Vocabulary } from "./backup/understand";
+import { codeFirst } from "./code-first";
 import { isExplicitYes } from "./consent";
 import { replyLanguage } from "./language";
 import { configuredModels, withFallback } from "./model";
 import { systemPrompt } from "./prompt";
+import { filterCache, metered, withinAiBudget } from "./usage";
 
 export interface GenieMetadata {
   inputTokens?: number;
   outputTokens?: number;
   latencyMs?: number;
   models?: string[];
+  /** Calls that reached a real AI model. */
+  aiCalls?: number;
 }
 export type GenieMessage = UIMessage<GenieMetadata>;
 
@@ -39,10 +43,14 @@ const blocked = (message: string) => ({ ok: false, error_code: "USER_CONSENT_REQ
  * Wraps the MCP tools for the model and adds the one rule only a chat client can enforce: a human said yes.
  * place_order runs only if the latest user message is an explicit yes and the confirmation was issued in
  * an earlier turn, so the model can never preview and order in the same breath.
+ *
+ * It also reads limits and allergens straight from the user's words, so they hold even if the model forgets them.
  */
-export async function genieTools(client: Client, userSaidYes: boolean): Promise<ToolSet> {
+export async function genieTools(client: Client, userSaidYes: boolean, said = ""): Promise<ToolSet> {
   const issuedThisTurn = new Set<unknown>();
   const { tools } = await client.listTools();
+  const stated = understand(said, { dishes: [], restaurants: [] });
+  const perDish = /\b(each|per)\b/i.test(said);
 
   return Object.fromEntries(tools.map((definition) => [
     definition.name,
@@ -50,12 +58,16 @@ export async function genieTools(client: Client, userSaidYes: boolean): Promise<
       description: definition.description,
       inputSchema: jsonSchema(definition.inputSchema as Parameters<typeof jsonSchema>[0]),
       execute: async (input) => {
-        const args = (input ?? {}) as Record<string, unknown>;
+        const args = { ...(input as Record<string, unknown> | undefined) };
         if (definition.name === "place_order") {
           if (issuedThisTurn.has(args.confirmation_id)) {
             return blocked("Not ordered. The user has not seen this confirmation yet. Show it and wait for their reply.");
           }
           if (!userSaidYes) return blocked("Not ordered. The user's last message is not a clear yes. Ask them to confirm.");
+        }
+        if (definition.name === "add_to_cart" && args.quantity !== 0) {
+          if (stated.maxPrice && !perDish) args.max_total ??= stated.maxPrice;
+          if (stated.avoid.length) args.avoid_allergens = [...new Set([...((args.avoid_allergens as string[] | undefined) ?? []), ...stated.avoid])];
         }
         const result = await client.callTool({ name: definition.name, arguments: args });
         const output = (result.structuredContent ?? { ok: false, message: "Invalid tool arguments.", content: result.content }) as Record<string, unknown>;
@@ -76,16 +88,24 @@ async function menuVocabulary(): Promise<Vocabulary> {
   return { dishes: dishes.map((row) => row.name), restaurants: restaurants.map((row) => row.name) };
 }
 
-/** `onUse` reports which model really answered, so evals and the UI can be honest about it. */
+/** `onUse` reports who really answered each step: a model, the "rules", or the "backup". */
 export async function runGenie(user: User, messages: GenieMessage[], onUse?: (modelId: string) => void) {
-  const [client, cart, usuals] = await Promise.all([connectToTwiggy(user), viewCart(user), usualOrders(user)]);
+  const [client, cart, usuals, canSpend] = await Promise.all([connectToTwiggy(user), viewCart(user), usualOrders(user), withinAiBudget(user.id)]);
   const language = replyLanguage(messages.filter((m) => m.role === "user").map(textOf));
-  const backup = backupModel(async () => ({ cart, usuals, language, allergens: user.allergens, vocabulary: await menuVocabulary() }));
+  let vocabulary: Promise<Vocabulary> | undefined;
+  const situation = async () => ({ cart, usuals, language, allergens: user.allergens, vocabulary: await (vocabulary ??= menuVocabulary()) });
+
+  const models = canSpend ? configuredModels().map((model) => metered(model, user.id)) : [];
+  const answers = withFallback([...models, backupModel(situation)], onUse);
+  // The time and name do not change what a sentence asks for. Test users skip the cache, so evals always measure the AI.
+  const cache = user.kind === "member" ? filterCache(systemPrompt({ user: { ...user, name: "" }, cart, usuals, now: new Date(0), language })) : undefined;
+  const said = textOf(messages.at(-1));
   return streamText({
-    model: withFallback([...configuredModels(), backup], onUse),
+    // With no AI there is nothing to save, and answering everything as "backup" keeps the chat honest about it.
+    model: models.length ? codeFirst(situation, answers, { onUse, cache }) : answers,
     instructions: systemPrompt({ user, cart, usuals, now: new Date(), language }),
     messages: await convertToModelMessages(messages),
-    tools: await genieTools(client, isExplicitYes(textOf(messages.at(-1)))),
+    tools: await genieTools(client, isExplicitYes(said), said),
     stopWhen: isStepCount(12),
     temperature: 0.2,
     maxRetries: 0, // withFallback handles failures

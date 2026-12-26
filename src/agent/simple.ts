@@ -1,0 +1,108 @@
+import type { Situation } from "./backup/plan";
+import { understand, wordsOf } from "./backup/understand";
+import { isPlainYes } from "./consent";
+import { offersFrom, swapText } from "./options";
+
+/**
+ * Decides which steps need no AI. Every rule here is strict: a pattern must match the whole message, and
+ * anything unusual goes to the model. Guessing wrong here would be worse than one more model call.
+ */
+
+const POLITE = String.raw`(?:\s*(?:please|pls|plz|now|genie|bhai|yaar))*\W*$`;
+const whole = (pattern: string) => new RegExp(String.raw`^\W*(?:(?:ok|okay|please|actually|hey|genie)\W+)*(?:${pattern})${POLITE}`, "i");
+
+const GREETING = whole("hi|hello|namaste|hi there|hello there");
+const VAGUE = whole(String.raw`(?:(?:get me|give me|i want|i need|order|order me)\s+)?(?:something|anything|some food|food)(?:\s+(?:nice|good|great|tasty|yummy|delicious))*(?:\s+to eat)?`);
+const NO = whole("no|nope|nah|nahi|nahin|not now|wait|stop|ruko|no thanks|no thank you");
+const QUANTITY = whole(String.raw`(?:make|change|set)\s+(?:it|that|this|them)\s+(?:to\s+)?(?:[1-9]\d?|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s+plates?)?|[1-9]\d?\s+kar\s?do`);
+const ONE_MORE = whole("(?:add )?one more|ek aur");
+const TRACK = whole(String.raw`(?:track|track my|track the|where is|where's|where is my|where's my|where is the|status of|status of my|what is the status of my)\s+(?:order|food)|order status|track it|mera order kahan hai|order kahan hai`);
+const CANCEL = whole("cancel(?: (?:it|this|that|my order|the order|this order|order))?|order cancel kar ?do");
+const CART = whole("(?:show|view|see)(?: me)? (?:my|the) cart|what(?:'s| is) in (?:my|the) cart|(?:clear|empty) (?:my|the) cart");
+const USUAL = whole("(?:(?:get me|give me|i want|order|repeat|i'll have|same as)\\s+)?(?:my|the)? ?(?:usual|last order)(?: order)?");
+const POSITION = whole("(?:(?:i'll|i will) (?:take|have) )?(?:the )?(first|second|third|1st|2nd|3rd|pehla|doosra|dusra|teesra)(?: (?:one|option|wala))?");
+
+/** "The third one" -> 2. */
+export function positionIn(message: string): number | null {
+  const word = message.match(POSITION)?.[1]?.toLowerCase();
+  if (!word) return null;
+  return /^(first|1st|pehla)$/.test(word) ? 0 : /^(third|3rd|teesra)$/.test(word) ? 2 : 1;
+}
+
+/** The user wants to look, not to order: "show me", "what's good?". */
+export const isBrowsing = (message: string) =>
+  /\b(show me|what(?:'s| is) (?:good|nice|best|available)|what (?:do you have|can i (?:get|eat|have|order))|options|suggest(?:ions?)?|recommend(?:ations?)?|ideas|dikhao)\b/i.test(message) &&
+  !/\b(order (?!under|below)|get me|i want|add|swap|replace|instead|cart|mangwa\w*)\b/i.test(message.replace(/\bcan i order\b/i, ""));
+
+export const pendingConfirmation = (now: Situation): string | undefined => {
+  const last = now.turns.at(-2)?.calls.at(-1)?.output;
+  return last?.confirmation_id ?? last?.details?.second_confirmation_id;
+};
+
+export const searchedOffers = (calls: Situation["turns"][number]["calls"] = []) =>
+  calls.filter((c) => c.tool === "search_restaurants").flatMap(({ output }) => offersFrom(output.alternatives?.length ? output.alternatives : output.restaurants));
+
+/** The dishes a reply named, in the order it named them, so "the second one" means what the user saw. */
+export function offersShown(turn: Situation["turns"][number] | undefined) {
+  const reply = turn?.reply ?? "";
+  const position = (name: string) => reply.search(new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?! \\()`));
+  const shown = searchedOffers(turn?.calls).filter((o) => position(o.name) >= 0 && reply.includes(o.restaurant.name));
+  return shown.filter((o, i) => shown.findIndex((other) => other.name === o.name) === i).sort((a, b) => position(a.name) - position(b.name));
+}
+
+/** The option whose button was pressed. */
+export const tappedOffer = (now: Situation) => {
+  const said = now.turns.at(-1)!.said.trim().toLowerCase();
+  return now.turns.slice(0, -1).toReversed().flatMap((turn) => searchedOffers(turn.calls)).find((offer) => swapText(offer).toLowerCase() === said);
+};
+
+/** Messages with exactly one meaning, given what is in the cart and what Genie last said. */
+function isSimple(now: Situation): boolean {
+  const { said } = now.turns.at(-1)!;
+  const before = now.turns.at(-2);
+  const { items, restaurant } = now.cart;
+  if (isPlainYes(said)) return Boolean(pendingConfirmation(now));
+  if (tappedOffer(now)) return items.length > 0;
+  const position = positionIn(said);
+  if (position !== null) return before?.calls.at(-1)?.tool === "search_restaurants" && Boolean(offersShown(before)[position]);
+  if (TRACK.test(said)) return true;
+  if (CART.test(said)) return true;
+  if (CANCEL.test(said)) return !items.length; // with a cart, "cancel" could mean the cart or an earlier order
+  if (NO.test(said)) return items.length > 0 && Boolean(pendingConfirmation(now));
+  if (ONE_MORE.test(said)) return items.length === 1;
+  if (QUANTITY.test(said)) return items.length === 1 || (!items.length && !before);
+  if (USUAL.test(said)) return now.usuals.length > 0 && (!items.length || restaurant?.name === now.usuals[0]!.restaurant);
+  return (GREETING.test(said) || VAGUE.test(said)) && !before && !items.length;
+}
+
+/**
+ * The AI understood the request and changed the cart. Code can take over when what is left is mechanical:
+ * the preview and its wording. It checks that the cart really covers what was asked, so "a dosa and a
+ * lassi" goes back to the AI after the dosa.
+ */
+function isMechanical(now: Situation, previewed: boolean): boolean {
+  const { said, calls } = now.turns.at(-1)!;
+  if (calls.some((c) => !c.output.ok)) return false;
+  const last = calls.at(-1)!;
+  const searches = calls.filter((c) => c.tool === "search_restaurants").length;
+  const wish = understand(said, now.vocabulary);
+  // Something in the message needs an answer in words.
+  const plain = !wish.unknown.length && !wish.uncheckable.length && searches <= 1 && (!said.includes("?") || /^\W*(can|could|may|will)\b/i.test(said));
+
+  if (last.tool === "search_restaurants") return searches === 1 && isBrowsing(said) && Boolean(last.output.restaurants?.length);
+  if (last.tool === "preview_order") return plain && calls.some((c) => c.tool === "add_to_cart");
+  if (last.tool !== "add_to_cart") return false;
+  if (previewed) return plain;
+
+  if (last.input.quantity === 0 || /\b(swap|replace|change|switch|remove|instead)\b/i.test(said)) return false;
+  // "A masala dosa and a pizza": the AI still has to say something about the pizza.
+  if (wish.unknown.length && /\b(and|aur|with|plus|also)\b|[,&+]/i.test(said)) return false;
+  const inCart = ((last.output.cart?.items ?? []) as { name: string }[]).flatMap((item) => wordsOf(item.name));
+  return inCart.length > 0 && wish.dishWords.every((word) => inCart.includes(word));
+}
+
+/** `ownResults` counts the steps code has already taken since the AI last acted. */
+export function codeCanAnswer(now: Situation, ownResults: number): boolean {
+  if (now.language === "Hindi") return false; // the rules write only English and Hinglish
+  return now.turns.at(-1)!.calls.length ? isMechanical(now, ownResults > 0) : isSimple(now);
+}

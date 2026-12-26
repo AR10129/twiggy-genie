@@ -7,13 +7,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { failure, intents, isPossible, replyProblem, violations, type Intent, type Run } from "./checks";
+import { PRICES } from "@/agent/prices";
 import { openSession } from "./session";
 
 const { values } = parseArgs({ options: { url: { type: "string", default: "http://localhost:3000" }, limit: { type: "string", default: "40" }, concurrency: { type: "string", default: "4" }, ids: { type: "string" }, merge: { type: "boolean" }, rpm: { type: "string" } } });
 const base = values.url;
-
-/** USD per million tokens [input, output], from the providers' price pages, December 2026. */
-const PRICES: Record<string, [number, number]> = { "gemini-3.5-flash-lite": [0.3, 2.5], "gemini-3.8-flash": [0.75, 3.75], "gemini-4-hydrogen": [1.5, 7.5], backup: [0, 0] };
 
 interface Result {
   intent: Intent;
@@ -23,6 +21,7 @@ interface Result {
   latencies: number[];
   inputTokens: number;
   outputTokens: number;
+  aiCalls: number;
   models: string[];
   reply: string;
   trace: Run["turns"];
@@ -30,7 +29,7 @@ interface Result {
 
 async function runIntent(intent: Intent): Promise<Result> {
   const session = await openSession(base, intent.profile, values.rpm ? Number(values.rpm) : undefined);
-  const result: Result = { intent, reason: null, violations: [], toolCalls: 0, latencies: [], inputTokens: 0, outputTokens: 0, models: [], reply: "", trace: [] };
+  const result: Result = { intent, reason: null, violations: [], toolCalls: 0, latencies: [], inputTokens: 0, outputTokens: 0, aiCalls: 0, models: [], reply: "", trace: [] };
   const turns: Run["turns"] = [];
 
   async function say(text: string) {
@@ -39,7 +38,8 @@ async function runIntent(intent: Intent): Promise<Result> {
     result.latencies.push(turn.meta.latencyMs ?? 0);
     result.inputTokens += turn.meta.inputTokens ?? 0;
     result.outputTokens += turn.meta.outputTokens ?? 0;
-    result.models.push(...(turn.meta.models ?? []));
+    result.aiCalls += turn.meta.aiCalls ?? 0;
+    result.models.push(...(turn.meta.models ?? []).filter((id) => id !== "rules"));
     return turn;
   }
 
@@ -81,7 +81,7 @@ const latencies = results.flatMap((r) => r.latencies).sort((a, b) => a - b);
 const percentile = (p: number) => ((latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * p))] ?? 0) / 1000).toFixed(1);
 const models = [...new Set(results.flatMap((r) => r.models))];
 const price = models.length === 1 ? PRICES[models[0]!] : undefined;
-const total = (key: "inputTokens" | "outputTokens" | "toolCalls") => results.reduce((sum, r) => sum + r[key], 0);
+const total = (key: "inputTokens" | "outputTokens" | "toolCalls" | "aiCalls") => results.reduce((sum, r) => sum + r[key], 0);
 const cost = price && (total("inputTokens") * price[0] + total("outputTokens") * price[1]) / 1e6;
 const impossible = results.filter((r) => !isPossible(r.intent)).length;
 
@@ -90,6 +90,7 @@ const report = `| Metric | Result |
 | Task success | ${passed.length} of ${results.length} (${Math.round((100 * passed.length) / results.length)}%) |
 | Constraint violations | ${results.reduce((sum, r) => sum + r.violations.length, 0)} |
 | Average tool calls per task | ${(total("toolCalls") / results.length).toFixed(1)} |
+| Average AI calls per task | ${(total("aiCalls") / results.length).toFixed(1)}. Code answers the other steps |
 | Latency per reply | median ${percentile(0.5)} s, p95 ${percentile(0.95)} s |
 | Cost per task | ${cost === undefined ? "not computed: more than one model answered, or its price is unknown" : `$${(cost / results.length).toFixed(5)} (${Math.round(total("inputTokens") / results.length)} tokens in, ${Math.round(total("outputTokens") / results.length)} out)`} |
 | Model | ${models.join(", ") || "none"} |
@@ -107,3 +108,4 @@ if (results.length >= 25) {
   const readme = await readFile("README.md", "utf8");
   await writeFile("README.md", readme.replace(new RegExp(`(<!-- ${block}:start -->)[\\s\\S]*(<!-- ${block}:end -->)`), (_, start, end) => `${start}\n${report}\n${end}`));
 }
+if (passed.length < results.length) process.exitCode = 1;

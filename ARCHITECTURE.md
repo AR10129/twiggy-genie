@@ -5,8 +5,10 @@ flowchart LR
   A[Claude, Cursor, MCP Inspector] -->|Streamable HTTP + bearer token| M["/mcp"]
   B[Genie web app] -->|session cookie| C["/api/chat"]
   B --> R[REST API]
-  C --> G[Genie agent] <--> L[LLMs, then rule-based backup]
-  G -->|in-process MCP client| S
+  C --> G{Is code sure?} -->|yes| X[Coded rules]
+  G -->|no| L[LLM, with fallbacks]
+  X -->|in-process MCP client| S
+  L -->|in-process MCP client| S
   M --> S[Twiggy MCP server]
   S --> K[Commerce core + guardrails]
   R --> K
@@ -19,7 +21,7 @@ It is one Next.js app. All paths meet in the commerce core, so the rules cannot 
 |---|---|
 | `src/commerce` | Search, cart, orders, lifecycle, guardrails. Knows nothing about MCP or LLMs |
 | `src/mcp` | Exposes the core as 8 typed tools |
-| `src/agent` | Prompt, model fallback, rule-based backup, consent gate |
+| `src/agent` | Code-first routing, prompt, model fallback, consent gate, AI budget and call log |
 | `src/auth`, `src/db` | Users and tokens; one small SQL interface over Postgres or PGlite |
 | `src/app`, `src/components` | Routes and UI |
 
@@ -51,17 +53,52 @@ Above ₹2,000 or the user's budget, the first `place_order` returns a second id
 
 **What the id does not prove.** It proves a preview happened, not that a person read it. In Genie a second gate closes that gap: `place_order` runs only if the latest user message is a clear yes and the id came from an earlier turn. For other assistants the server cannot see the conversation. There we rely on the tool being marked destructive, which lets clients ask for approval.
 
+## Where AI is used, and where it is not
+
+Before every step, `codeFirst()` checks whether code already knows the answer.
+
+| Step | Who |
+|---|---|
+| "yes", "make it two", "track my order", "my usual", "the second one", "something nice" | Code, if the whole message fits a strict pattern |
+| Turning "kuch teekha, 300 ke andar" into search filters | AI |
+| Choosing a dish from the ranked results, multi-dish requests, open-ended edits | AI |
+| Preview and wording after a clean choice | Code |
+| Diet, allergies, price, open or closed, confirmation | Code, always |
+
+A normal order needs two AI calls instead of six. The patterns are deliberately narrow: "ok, what is the total" contains a yes but is not only a yes, so it goes to the AI. Code also checks that the cart covers every dish the user named before it takes over, so "a dosa and an idli" does not stop after the dosa.
+
+Limits and allergens are read from the user's words by code as well and added to `add_to_cart`. They hold even if the model leaves them out.
+
+## Which dish, when several fit
+
+Search ranks dishes in code: ones the user has ordered before, then rating, delivery time and price, with the id as the last tie-break so the same request always gives the same order. For an open request ("something spicy") the best dish of each cuisine comes first.
+
+- "Order something spicy": Genie picks one, previews it and names up to two dishes from other cuisines. Each is a button.
+- "Show me something spicy": Genie lists three and adds nothing.
+
+The AI may skip the first result when the user's words call for it. A formula cannot know what "comforting" means. The final yes is never skipped.
+
+## What is cached
+
+Only how the AI read a sentence, as search filters, for 7 days. The key is a hash of the sentence and of the whole prompt, which includes diet, allergies, budget, city and usual orders. A new allergy is therefore a new key.
+
+Search results, prices, carts and confirmations are never cached, because an old answer there could be unsafe. A repeated request still searches, previews and asks again. Test users skip the cache, so evals always measure the AI.
+
+## Cost control
+
+`ai_calls` records every model call: model, time, tokens, cost and error. Its daily sum enforces two limits, one for everyone and one per user. Past a limit, Genie runs on code alone and says so. Calls already running are not stopped, so a day can end slightly over.
+
 ## How Genie decides to ask or act
 
 It acts when the request holds any usable clue (dish, taste, price, time) and says what it assumed. It asks one question when there is no clue ("something nice") or nothing to refer to ("make it two" with an empty cart). Acting is cheap because nothing is ordered before the preview, so a wrong guess costs one message.
 
 ## When the AI is unavailable
 
-Free AI tiers run out, and models go down. `withFallback()` tries each configured model in turn and rests a failed one for 30 seconds. The last entry is not an AI: `src/agent/backup` reads the message with plain rules.
+Free AI tiers run out, and models go down. `withFallback()` tries each configured model in turn and rests a failed one for 30 seconds. If an answer stalls or breaks off halfway, the next model takes over from there. The last entry is not an AI: `src/agent/backup` reads the message with plain rules.
 
 It is dressed as a language model, so it uses the same tool loop, consent gate and trace. There is no second ordering path to keep safe. If the AI stops halfway through a reply, the backup reads which tools already ran and finishes from there without repeating them. The chat says when the backup answered.
 
-The cost is about 500 lines of language rules that understand far less than a model. When a message is unclear, the backup asks instead of guessing.
+The same rules answer the simple steps when the AI is healthy, so they are used on every order and not only in an outage. The cost is about 600 lines of language rules that understand far less than a model. When a message is unclear, the backup asks instead of guessing.
 
 ## Guardrails
 
@@ -72,6 +109,8 @@ The cost is about 500 lines of language rules that understand far less than a mo
 | Fish Fry has no fish label in the dataset | Derived from the dish name |
 | Injected text in restaurant descriptions | Descriptions are never sent to a model. The poisoned part adds nothing the structured fields lack |
 | "Deliver to another address" | No tool accepts an address or user id |
+| A client that retries `place_order` | Refused with the id of the order that already exists |
+| A runaway client | 300 MCP requests and 20 chat messages a minute per user |
 | Forged chat history | The browser sends only new text; history is read from the database |
 
 ## Trade-offs
@@ -82,4 +121,5 @@ The cost is about 500 lines of language rules that understand far less than a mo
 - **Bearer tokens instead of OAuth.** The brief asks for them. OAuth would let people connect Claude without copying a token, and is the next step.
 - **City centre as the delivery point.** Addresses are not geocoded, so ETAs are estimates within the city.
 - **Search filters a city's 500 dishes in memory.** This is simple and easy to test. A larger catalogue would move filtering into SQL.
+- **One tidy-up in a hundred requests** deletes expired tokens, old logs and test users whose tokens ran out. There is no background job to run on a free host.
 - **The consent check is a word list.** It misses unusual ways to say yes, in which case Genie asks again. That is the safe way to be wrong.

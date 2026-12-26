@@ -1,7 +1,9 @@
 import type { CartLine, CartView } from "@/commerce/cart";
-import type { DishMatch, RestaurantMatch } from "@/commerce/catalogue";
-import { isExplicitYes } from "../consent";
+import type { RestaurantMatch } from "@/commerce/catalogue";
+import { isPlainYes } from "../consent";
 import type { ReplyLanguage } from "../language";
+import { baseName, offersFrom, otherOptions, varied, type Offer } from "../options";
+import { isBrowsing, offersShown, pendingConfirmation, positionIn, searchedOffers, tappedOffer } from "../simple";
 import { stem, understand, wordsOf, type Vocabulary, type Wish } from "./understand";
 
 export interface ToolRequest {
@@ -25,16 +27,15 @@ export interface Situation {
 }
 /** Yields one tool call at a time, receives its output, and returns what to say. */
 type Plan = Generator<ToolRequest, string, ToolOutput>;
-type Offer = DishMatch & { restaurant: { id: string; name: string } };
 
-const baseName = (name: string) => name.replace(/ \(.*\)$/, "");
 const call = (tool: string, input: Record<string, unknown> = {}): ToolRequest => ({ tool, input });
 /** Tool messages speak about "the user". */
 const toYou = (message: string) => message.replace(/this user has/gi, "You have").replace(/the user is/gi, "you are").replace(/the user's/gi, "your").replace(/the user/gi, "you");
 const hasWords = (name: string, words: string[]) => words.length > 0 && words.every((word) => wordsOf(name).includes(word));
 
 /**
- * Genie without an AI model. It understands less, but it uses the same tools, so every safety rule still applies.
+ * Genie's coded answers. They handle the steps that need no AI (see simple.ts), and every step when no AI model
+ * is available. Code understands less than a model, but it uses the same tools, so every safety rule still applies.
  * It changes the cart only when the message is clear, and otherwise asks.
  */
 export function* planReply(now: Situation): Plan {
@@ -47,14 +48,18 @@ export function* planReply(now: Situation): Plan {
   const text = said.toLowerCase();
   const line = cart.items.at(-1);
 
-  // The AI model stopped halfway through this turn: finish what it started, never repeat it.
+  // The AI has acted in this turn: finish what it started, never repeat it.
   const done = calls.findLast((c) => ["add_to_cart", "preview_order", "place_order"].includes(c.tool));
   if (done?.tool === "place_order") return afterPlacing(done.output);
-  if (done?.tool === "preview_order" && done.output.ok) return describe(done.output);
-  if (done?.tool === "add_to_cart" && done.output.ok) return yield* preview("");
+  if (done?.output.ok) {
+    const { intro, others } = whatWasPicked();
+    return done.tool === "preview_order" ? [intro, describe(done.output, others)].filter(Boolean).join("\n\n") : yield* preview(intro, others);
+  }
+  const browsed = calls.findLast((c) => c.tool === "search_restaurants");
+  if (!done && browsed?.output.restaurants?.length && isBrowsing(said)) return showOptions(browsed.output);
 
-  if (isExplicitYes(said)) {
-    const id = lastCall?.output.confirmation_id ?? lastCall?.output.details?.second_confirmation_id;
+  if (isPlainYes(said)) {
+    const id = pendingConfirmation(now);
     if (id) {
       const placed = yield call("place_order", { confirmation_id: id });
       if (placed.ok || placed.error_code === "SECOND_CONFIRMATION_REQUIRED") return afterPlacing(placed);
@@ -63,7 +68,7 @@ export function* planReply(now: Situation): Plan {
     if (before && lastCall?.tool === "search_restaurants") {
       // Only a yes to what Genie last asked counts, so check that it did ask.
       const reply = before.reply ?? "";
-      const offer = offersIn(lastCall.output).find((o) => reply.includes(o.name));
+      const [offer] = offersShown(before);
       if (/Shall I replace it with|se badal doon/.test(reply)) return yield* orderFrom(before.said, { replace: true });
       if (offer && reply.includes("?")) return yield* add(offer, understand(before.said, vocabulary), "", cart.items.length > 0);
     }
@@ -95,8 +100,17 @@ export function* planReply(now: Situation): Plan {
       `${line.name} ka spice level ${line.spice_level}/5 hai. Aapki allergy wali dishes cart mein kabhi nahi aati.`);
   }
 
-  const picked = pickByPosition();
-  if (picked) return yield* add(picked, wish, "", cart.items.length > 0);
+  const tapped = tappedOffer(now);
+  if (tapped && line) {
+    // A new basket starts without limits, so carry over what the user already asked for.
+    return yield* add(tapped, { ...wish, quantity: line.quantity, avoid: cart.avoid_allergens, maxPrice: cart.max_total ?? undefined }, "", true, "user");
+  }
+  const position = positionIn(said);
+  const picked = position !== null && lastCall?.tool === "search_restaurants" && offersShown(before)[position];
+  if (picked) {
+    const asked = understand(before!.said, vocabulary);
+    return yield* add(picked, asked, "", cart.items.length > 0, "user");
+  }
 
   const inCart = cart.items.findLast((item) => hasWords(item.name, wish.dishWords));
   const hasNewFood = Boolean((wish.dishWords.length && !inCart) || wish.cuisine || wish.restaurant);
@@ -166,6 +180,8 @@ export function* planReply(now: Situation): Plan {
       return `${t(`I could not find "${missing}" on any menu.`, `"${missing}" kisi menu mein nahi mila.`)} ${offerText(found)}`;
     }
 
+    if (isBrowsing(said) && !replace) return [note, showOptions(found)].filter(Boolean).join(" ");
+
     const adding = /\b(add|also|aur|bhi|plus|extra)\b/.test(text);
     const choice = (adding && choices.find((c) => c.restaurant.id === cart.restaurant?.id)) || choices[0]!;
     if (cart.restaurant && cart.restaurant.id !== choice.restaurant.id && !replace) {
@@ -174,10 +190,10 @@ export function* planReply(now: Situation): Plan {
         `Your cart has ${old} from ${cart.restaurant.name}, and an order comes from one restaurant. Shall I replace it with **${choice.name}** from ${choice.restaurant.name} (₹${choice.price})?`,
         `Cart mein ${cart.restaurant.name} se ${old} hai, aur ek order ek hi restaurant se hota hai. Kya main use **${choice.name}** (${choice.restaurant.name}, ₹${choice.price}) se badal doon?`);
     }
-    return yield* add(choice, wanted, note, replace);
+    return yield* add(choice, wanted, note, replace, "genie", otherOptions(choices, choice.dish_id));
   }
 
-  function* add(choice: Offer, wanted: Wish, note: string, replace: boolean): Plan {
+  function* add(choice: Offer, wanted: Wish, note: string, replace: boolean, chosenBy: "genie" | "user" = "genie", others: Offer[] = []): Plan {
     const added = yield call("add_to_cart", {
       dish_id: choice.dish_id, quantity: wanted.quantity ?? 1, mode: "set",
       ...(replace ? { replace_cart: true } : {}),
@@ -185,7 +201,7 @@ export function* planReply(now: Situation): Plan {
       ...(wanted.maxPrice ? { max_total: wanted.maxPrice } : {}),
     });
     if (!added.ok) return toYou(added.message);
-    return yield* preview([note, t(`I picked **${choice.name}** from ${choice.restaurant.name}.`, `Maine ${choice.restaurant.name} se **${choice.name}** chuna hai.`)].filter(Boolean).join(" "));
+    return yield* preview([note, chosenBy === "genie" ? pickedText(choice) : t(`**${choice.name}** from ${choice.restaurant.name}, got it.`, `Theek hai, ${choice.restaurant.name} se **${choice.name}**.`)].filter(Boolean).join(" "), others);
   }
 
   function* setQuantity(item: CartLine, quantity: number, limit?: number): Plan {
@@ -277,15 +293,45 @@ export function* planReply(now: Situation): Plan {
 
   // ---- Saying things ----
 
-  function* preview(intro: string): Plan {
-    const shown = yield call("preview_order");
-    return shown.ok ? [intro, describe(shown)].filter(Boolean).join("\n\n") : [intro, toYou(shown.message)].filter(Boolean).join(" ");
+  function pickedText(choice: Offer): string {
+    return [
+      t(`I picked **${choice.name}** from ${choice.restaurant.name}.`, `Maine ${choice.restaurant.name} se **${choice.name}** chuna hai.`),
+      choice.ordered_before && t("You have ordered it before.", "Aapne yeh pehle bhi order kiya hai."),
+    ].filter(Boolean).join(" ");
   }
 
-  function describe({ cart: view, delivery_address, needs_second_confirmation, reasons }: ToolOutput): string {
+  /** What the AI chose in this turn, and how it falls short of the request if it does. */
+  function whatWasPicked(): { intro: string; others: Offer[] } {
+    const added = calls.filter((c) => c.tool === "add_to_cart" && c.output.ok);
+    const offers = searchedOffers(calls);
+    const choice = added.length === 1 ? offers.find((o) => o.dish_id === added[0]!.input.dish_id) : undefined;
+    if (!choice) return { intro: "", others: [] };
+    const asked = understand(said, vocabulary);
+    const late = asked.maxEta && choice.eta_minutes > asked.maxEta && t(`It takes longer than the ${asked.maxEta} minutes you wanted.`, `Isme ${asked.maxEta} minute se zyada lagenge.`);
+    const mild = asked.minSpice && choice.spice_level < asked.minSpice && t(`It is only spice level ${choice.spice_level} of 5.`, `Iska spice level sirf ${choice.spice_level}/5 hai.`);
+    return { intro: [pickedText(choice), late, mild].filter(Boolean).join(" "), others: otherOptions(offers, choice.dish_id) };
+  }
+
+  /** "Show me something spicy": three different ideas, and nothing goes into the cart. */
+  function showOptions(found: ToolOutput): string {
+    const offers = choicesIn(found.restaurants, { ...understand("", { dishes: [], restaurants: [] }) });
+    const options = varied(offers, 3);
+    for (const offer of offers) if (options.length < 3 && !options.some((o) => baseName(o.name) === baseName(offer.name))) options.push(offer);
+    const list = options.map((o, i) => `${i + 1}. **${o.name}** ${t("from", "–")} ${o.restaurant.name}: ₹${o.price}, ${t(`about ${o.eta_minutes} minutes`, `lagbhag ${o.eta_minutes} minute`)}, spice ${o.spice_level}/5`);
+    return `${t("Here is what fits:", "Yeh options hain:")}\n${list.join("\n")}\n\n${options.length > 1 ? t("Which one would you like?", "Kaunsa chahiye?") : t("Would you like it?", "Yeh chalega?")}`;
+  }
+
+  function* preview(intro: string, others: Offer[] = []): Plan {
+    const shown = yield call("preview_order");
+    return shown.ok ? [intro, describe(shown, others)].filter(Boolean).join("\n\n") : [intro, toYou(shown.message)].filter(Boolean).join(" ");
+  }
+
+  function describe({ cart: view, delivery_address, needs_second_confirmation, reasons }: ToolOutput, others: Offer[] = []): string {
     const items = (view.items as CartLine[]).map((item) => `- ${item.quantity} × ${item.name}: ₹${item.line_total}`).join("\n");
     const twice = needs_second_confirmation ? `\n${toYou((reasons as string[]).join(" "))} ${t("I will ask you twice.", "Isliye main do baar poochunga.")}` : "";
-    return `${items}\n**${t("Total", "Total")} ₹${view.total}**, ${t(`about ${view.eta_minutes} minutes to`, `lagbhag ${view.eta_minutes} minute,`)} ${delivery_address}.${twice}\n\n${t("Shall I place this order?", "Kya main yeh order kar doon?")}`;
+    const names = others.map((o) => `**${o.name}** ${t("from", "–")} ${o.restaurant.name} (₹${o.price})`).join(t(" or ", " ya "));
+    const instead = names && `\n\n${t(`Also a good fit: ${names}.`, `Yeh bhi theek rahega: ${names}.`)}`;
+    return `${items}\n**${t("Total", "Total")} ₹${view.total}**, ${t(`about ${view.eta_minutes} minutes to`, `lagbhag ${view.eta_minutes} minute,`)} ${delivery_address}.${twice}${instead}\n\n${t("Shall I place this order?", "Kya main yeh order kar doon?")}`;
   }
 
   function ask(intro: string): string {
@@ -316,7 +362,7 @@ export function* planReply(now: Situation): Plan {
     // A dessert is a poor guess for "jain food", so dessert shops come last. Asking for desserts finds only them.
     return restaurants.toSorted((a, b) => Number(a.cuisine === "Desserts") - Number(b.cuisine === "Desserts"))
       .filter((r) => !wanted.restaurant || r.name.toLowerCase() === wanted.restaurant.toLowerCase())
-      .flatMap((r) => r.matching_dishes.map((dish) => ({ ...dish, restaurant: { id: r.restaurant_id, name: r.name } })))
+      .flatMap((r) => offersFrom([r]))
       .filter((dish) => !wordsOf(dish.name).some((word) => wanted.without.map(stem).includes(word)));
   }
 
@@ -324,14 +370,5 @@ export function* planReply(now: Situation): Plan {
   function offersIn(output: ToolOutput): Offer[] {
     const all = choicesIn(output.alternatives?.length ? output.alternatives : output.restaurants, { ...understand("", { dishes: [], restaurants: [] }) });
     return all.filter((o, i) => all.findIndex((other) => baseName(other.name) === baseName(o.name)) === i).slice(0, 2);
-  }
-
-  /** "the second one", after an offer. */
-  function pickByPosition(): Offer | undefined {
-    if (lastCall?.tool !== "search_restaurants") return undefined;
-    const offers = offersIn(lastCall.output);
-    if (/\b(first|1st|pehla|pehle)\b/.test(text)) return offers[0];
-    if (/\b(second|2nd|doosra|dusra)\b/.test(text)) return offers[1];
-    return undefined;
   }
 }

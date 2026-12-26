@@ -128,7 +128,8 @@ export function understand(message: string, vocabulary: Vocabulary): Wish {
       if (!["an", "my", "any", "no", "have", "the"].includes(m[1]!)) wish.avoid.push(...normaliseAllergens([m[1]!]));
     }
     if (/\beggless\b/.test(rest)) wish.avoid.push("egg");
-    for (let m = take(/\b(allergic to|allergy to|allergy hai|no|without|avoid|bina)\s+([a-z, &]+)/); m; m = take(/\b(allergic to|allergy to|allergy hai|no|without|avoid|bina)\s+([a-z, &]+)/)) {
+    const exclusion = /\b(allergic to|allergy to|allergy hai|no|without|avoid|bina)\s+([a-z, &]+)/;
+    for (let m = rest.match(exclusion); m; m = rest.match(exclusion)) {
       const isAllergy = m[1]!.startsWith("allerg");
       const items = m[2]!.split(/(\s*(?:,|&|\band\b|\bor\b)\s*)/);
       let used = 0;
@@ -145,8 +146,9 @@ export function understand(message: string, vocabulary: Vocabulary): Wish {
         items[i] = items[i]!.trim().slice(word.length);
         used = i + 1;
       }
-      // Put back what was not an exclusion: "no peanuts and a masala dosa".
-      rest += ` ${items.slice(0, used).filter((_, i) => i % 2 === 0).join(" ")} ${items.slice(used).join(" ")} `;
+      // Leave the rest where it was: in "without dairy under 350", "under" must stay next to "350".
+      const others = `${items.slice(0, used).filter((_, i) => i % 2 === 0).join(" ")} ${items.slice(used).join(" ")}`;
+      rest = rest.replace(m[0], () => ` , ${others} `);
     }
   }
 }

@@ -83,6 +83,9 @@ export async function placeOrder(user: User, confirmationId: string): Promise<Pl
       throw new TwiggyError("CONFIRMATION_INVALID", "Unknown confirmation id. Call preview_order and show it to the user first.");
     }
     if (confirmation.used_at) {
+      // A client that lost the first answer and retries must learn that the order exists, not order again.
+      const [order] = await q.query<{ id: string }>("SELECT id FROM orders WHERE confirmation_id = $1", [confirmationId]);
+      if (order) throw new TwiggyError("CONFIRMATION_USED", `This confirmation id already placed order ${order.id}. Nothing was ordered twice. Use track_order to see it.`, { order_id: order.id });
       throw new TwiggyError("CONFIRMATION_USED", "This confirmation id was already used. Call preview_order for a new one.");
     }
     if (confirmation.expired) {

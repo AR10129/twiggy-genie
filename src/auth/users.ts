@@ -121,5 +121,17 @@ export async function withinRateLimit(key: string, max: number): Promise<boolean
      ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_limits.hits + 1 RETURNING hits`,
     [key],
   );
+  if (Math.random() < 0.01) await deleteExpired();
   return row!.hits <= max;
+}
+
+/** There is no background job, so about one request in a hundred tidies up. */
+export async function deleteExpired(): Promise<void> {
+  const db = await getDb();
+  await db.query("DELETE FROM rate_limits WHERE window_start < now() - interval '1 hour'");
+  await db.query("DELETE FROM auth_tokens WHERE expires_at < now()");
+  // Test users are out of reach once their 7-day tokens expire. Their carts and orders go with them.
+  await db.query("DELETE FROM users u WHERE kind = 'eval' AND created_at < now() - interval '8 days' AND NOT EXISTS (SELECT 1 FROM auth_tokens t WHERE t.user_id = u.id)");
+  await db.query("DELETE FROM filter_cache WHERE created_at < now() - interval '7 days'");
+  await db.query("DELETE FROM ai_calls WHERE at < now() - interval '60 days'");
 }

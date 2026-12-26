@@ -4,7 +4,9 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type DynamicToolUIPart } from "ai";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { GenieMessage } from "@/agent/genie";
+import type { RestaurantMatch } from "@/commerce/catalogue";
 import { BACKUP } from "@/agent/backup/name";
+import { offersFrom, otherOptions, swapText, type Offer } from "@/agent/options";
 import { api, type OrderView, type Profile } from "./api";
 import { OrderTracker } from "./OrderTracker";
 import { ToolTrace } from "./ToolTrace";
@@ -30,6 +32,14 @@ function awaitsConfirmation(message: GenieMessage | undefined): boolean {
   if (!last || message?.role !== "assistant") return false;
   const output = outputOf(last);
   return (last.toolName === "preview_order" && output.ok === true) || output.error_code === "SECOND_CONFIRMATION_REQUIRED";
+}
+
+/** The dishes Genie offered next to the one it picked. Each becomes a button. */
+function optionsIn(message: GenieMessage | undefined): Offer[] {
+  const parts = toolParts(message).filter((part) => part.state === "output-available");
+  const search = parts.findLast((part) => part.toolName === "search_restaurants")?.output as { restaurants?: RestaurantMatch[] } | undefined;
+  const added = parts.findLast((part) => part.toolName === "add_to_cart")?.input as { dish_id?: string } | undefined;
+  return otherOptions(offersFrom(search?.restaurants), added?.dish_id).filter((offer) => text(message).includes(offer.name));
 }
 
 /** Bold is the only formatting Genie needs. Everything else stays plain text, so nothing can inject HTML. */
@@ -98,13 +108,16 @@ export function Chat({ user, onCartChange }: { user: Profile; onCartChange: () =
                 </Fragment>
               );
             })}
-            {message.metadata?.models?.includes(BACKUP) && <p className="note">The AI is unavailable, so Genie answered with simple rules. All safety checks still apply.</p>}
+            {message.metadata?.models?.includes(BACKUP) && <p className="note">The AI is busy or has reached its daily limit, so Genie answered with simple rules. All safety checks still apply.</p>}
           </article>
         ))}
         {busy && <p className="thinking" role="status">Genie is on it…</p>}
         {!busy && awaitsConfirmation(last) && (
           <div className="confirm">
             <button className="primary" onClick={() => send("Yes, place the order")}>Yes, place the order</button>
+            {optionsIn(last).map((offer) => (
+              <button key={offer.dish_id} className="ghost" onClick={() => send(swapText(offer))}>{offer.name} instead, ₹{offer.price}</button>
+            ))}
             <button className="ghost" onClick={() => field.current?.focus()}>Change something</button>
           </div>
         )}
