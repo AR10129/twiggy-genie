@@ -21,7 +21,20 @@ const TRACK = whole(String.raw`(?:track|track my|track the|where is|where's|wher
 const CANCEL = whole("cancel(?: (?:it|this|that|my order|the order|this order|order))?|order cancel kar ?do");
 const CART = whole("(?:show|view|see)(?: me)? (?:my|the) cart|what(?:'s| is) in (?:my|the) cart|(?:clear|empty) (?:my|the) cart");
 const USUAL = whole("(?:(?:get me|give me|i want|order|repeat|i'll have|same as)\\s+)?(?:my|the)? ?(?:usual|last order)(?: order)?");
+const MOMENT = whole([
+  String.raw`what (?:should|can|do) (?:i|we) (?:eat|have|order)(?: (?:right now|today|tonight|for this weather|in this weather))?`,
+  String.raw`(?:what(?:'s| is) good|what (?:suits|goes with|fits)|(?:suggest|recommend|show me|give me|get me) (?:something|anything|food)|something|food)(?: good)? (?:for|in|with)? ?(?:this|the|today's) (?:weather|rain|heat|cold)(?: today)?`,
+  "surprise me",
+  String.raw`(?:aaj |abhi )?kya (?:khaun|khau|khayein|khaye|khaya jaye)(?: aaj| abhi)?`,
+  String.raw`(?:is )?mausam (?:ke hisaab se|mein|ke liye) (?:kuch|kya)(?: (?:khaun|khayein|acha|accha))?(?: (?:batao|dikhao|do|chahiye|suggest karo))?`,
+].join("|"));
 const POSITION = whole("(?:(?:i'll|i will) (?:take|have) )?(?:the )?(first|second|third|1st|2nd|3rd|pehla|doosra|dusra|teesra)(?: (?:one|option|wala))?");
+
+/** The user leaves the choice to the hour and the weather. */
+export const asksWhatSuitsNow = (message: string) => MOMENT.test(message);
+
+/** Worth telling the AI about the weather. Other messages do not need it, and it would only distract. */
+export const mentionsWeather = (message: string) => /\b(weather|mausam|rain\w*|baarish|barish|garmi|thand\w*|sardi)\b/i.test(message);
 
 /** "The third one" -> 2. */
 export function positionIn(message: string): number | null {
@@ -58,6 +71,7 @@ function isSimple(now: Situation): boolean {
   const { items, restaurant } = now.cart;
   if (isExplicitYes(said, items.map((item) => item.name))) return Boolean(pendingConfirmation(now));
   if (tappedOffer(now)) return items.length > 0;
+  if (asksWhatSuitsNow(said)) return Boolean(now.moment);
   const position = positionIn(said);
   if (position !== null) return before?.calls.at(-1)?.tool === "search_restaurants" && Boolean(offersShown(before)[position]);
   if (TRACK.test(said)) return true;

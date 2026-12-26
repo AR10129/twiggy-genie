@@ -58,6 +58,17 @@ function cravings(diet: Profile["diet"]) {
   ];
 }
 
+/** Dishes for this hour and weather. Until they load, or if they cannot, the usual ideas are shown. */
+function useSuggestions(user: Profile) {
+  const [now, setNow] = useState<{ text: string; dishes: string[] } | "loading" | null>("loading");
+  useEffect(() => {
+    let current = true;
+    api<{ text: string; dishes: string[] }>("/api/suggestions").then((r) => { if (current) setNow(r.dishes.length ? r : null); }, () => { if (current) setNow(null); });
+    return () => { current = false; };
+  }, [user]);
+  return now;
+}
+
 const POSITIONS = ["first", "second", "third"];
 /** Short replies are set in Genie's own handwriting-like serif. Lists and previews stay easy to scan. */
 const isShort = (value: string) => value.length < 170 && !value.includes("\n");
@@ -127,9 +138,13 @@ export function Chat({ user, hidden, firstMessage, sendRef, onState, onCartChang
     else bottom.current?.parentElement?.scrollTo(0, 0);
   }, [messages, status, hidden]);
 
+  const now = useSuggestions(user);
+  const ready = now && now !== "loading";
+  const picks = ready ? now.dishes.map((dish) => ({ label: dish, dish })) : [];
+  const ideas = [...picks, ...cravings(user.diet).filter(({ dish }) => !picks.some((pick) => pick.dish === dish))].slice(0, 6);
   const suggestions = [
+    "What should I eat right now?",
     "Something spicy under ₹300 in 30 minutes",
-    user.diet === "nonveg" ? "Biryani for two" : "A light lunch, not spicy",
     "Kuch meetha chahiye, 200 ke andar",
   ];
 
@@ -139,10 +154,10 @@ export function Chat({ user, hidden, firstMessage, sendRef, onState, onCartChang
         {messages.length === 0 && (
           <div className="welcome">
             <h1>Hungry?<br />Bolo na.</h1>
-            <p className="voice">Genie writes it down.</p>
+            <p className="voice">{ready ? now.text : "Genie writes it down."}</p>
             <div className="chips">{suggestions.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>
-            <ul className="cravings">
-              {cravings(user.diet).map(({ label, dish }) => (
+            <ul className="cravings" style={now === "loading" ? { visibility: "hidden" } : undefined}>
+              {ideas.map(({ label, dish }) => (
                 <li key={label}><button onClick={() => send(`Show me ${label.toLowerCase()}`)}><span className="arch"><DishPhoto dish={dish} /></span>{label}</button></li>
               ))}
             </ul>

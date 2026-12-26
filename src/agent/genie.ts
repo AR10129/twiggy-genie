@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { convertToModelMessages, dynamicTool, isStepCount, jsonSchema, streamText, type ToolSet, type UIMessage } from "ai";
 import { viewCart } from "@/commerce/cart";
+import { currentMoment } from "@/commerce/moment";
 import { usualOrders } from "@/commerce/orders";
 import type { User } from "@/commerce/types";
 import { getDb } from "@/db";
@@ -13,6 +14,7 @@ import { isExplicitYes } from "./consent";
 import { replyLanguage } from "./language";
 import { configuredModels, withFallback } from "./model";
 import { systemPrompt } from "./prompt";
+import { asksWhatSuitsNow, mentionsWeather } from "./simple";
 import { filterCache, metered, withinAiBudget } from "./usage";
 
 export interface GenieMetadata {
@@ -90,20 +92,23 @@ async function menuVocabulary(): Promise<Vocabulary> {
 
 /** `onUse` reports who really answered each step: a model, the "rules", or the "backup". */
 export async function runGenie(user: User, messages: GenieMessage[], onUse?: (modelId: string) => void) {
-  const [client, cart, usuals, canSpend] = await Promise.all([connectToTwiggy(user), viewCart(user), usualOrders(user), withinAiBudget(user.id)]);
+  const said = textOf(messages.at(-1));
+  const [client, cart, usuals, canSpend, moment] = await Promise.all([
+    connectToTwiggy(user), viewCart(user), usualOrders(user), withinAiBudget(user.id),
+    asksWhatSuitsNow(said) || mentionsWeather(said) ? currentMoment(user.city) : undefined,
+  ]);
   const language = replyLanguage(messages.filter((m) => m.role === "user").map(textOf));
   let vocabulary: Promise<Vocabulary> | undefined;
-  const situation = async () => ({ cart, usuals, language, allergens: user.allergens, vocabulary: await (vocabulary ??= menuVocabulary()) });
+  const situation = async () => ({ cart, usuals, language, moment, allergens: user.allergens, vocabulary: await (vocabulary ??= menuVocabulary()) });
 
   const models = canSpend ? configuredModels().map((model) => metered(model, user.id)) : [];
   const answers = withFallback([...models, backupModel(situation)], onUse);
   // The time and name do not change what a sentence asks for. Test users skip the cache, so evals always measure the AI.
-  const cache = user.kind === "member" ? filterCache(systemPrompt({ user: { ...user, name: "" }, cart, usuals, now: new Date(0), language })) : undefined;
-  const said = textOf(messages.at(-1));
+  const cache = user.kind === "member" ? filterCache(systemPrompt({ user: { ...user, name: "" }, cart, usuals, moment, now: new Date(0), language })) : undefined;
   return streamText({
     // With no AI there is nothing to save, and answering everything as "backup" keeps the chat honest about it.
     model: models.length ? codeFirst(situation, answers, { onUse, cache }) : answers,
-    instructions: systemPrompt({ user, cart, usuals, now: new Date(), language }),
+    instructions: systemPrompt({ user, cart, usuals, moment, now: new Date(), language }),
     messages: await convertToModelMessages(messages),
     tools: await genieTools(client, isExplicitYes(said, cart.items.map((item) => item.name)), said),
     stopWhen: isStepCount(12),

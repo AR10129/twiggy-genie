@@ -241,3 +241,19 @@ it("does not find a dish inside a longer dish name", () => {
   const reply = "1. **Masala Dosa (Large)** from Sweet Corner\n2. **Mysore Masala Dosa (Regular)** from Sweet Corner";
   expect(offersNamed(reply, offers).map((o) => o.name)).toEqual(["Masala Dosa (Large)", "Mysore Masala Dosa (Regular)"]);
 });
+
+describe("what suits now", () => {
+  it("suggests by hour and weather without AI, and the pick can be ordered", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ current: { temperature_2m: 24, precipitation: 2 } }));
+    const say = chat(await makeUser({ diet: "veg", allergens: ["peanut"], budget: 600 }));
+    const ideas = await say("What should I eat right now?");
+    expect(ideas).toMatchObject({ aiCalls: 0, names: ["search_restaurants"] });
+    expect(ideas.reply).toMatch(/1\. \*\*/);
+    expect(ideas.cart.items).toHaveLength(0);
+    const picked = await say("The first one");
+    expect(picked.aiCalls).toBe(0);
+    expect(picked.cart.items).toHaveLength(1);
+    expect((await say("yes")).ordered).toBe(true);
+    vi.restoreAllMocks();
+  });
+});

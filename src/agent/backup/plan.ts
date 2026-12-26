@@ -1,11 +1,12 @@
 import type { CartLine, CartView } from "@/commerce/cart";
 import type { RestaurantMatch } from "@/commerce/catalogue";
 import { unlabelled } from "@/commerce/guardrails";
+import type { Moment } from "@/commerce/moment";
 import { stem, wordsOf } from "@/commerce/words";
 import { isExplicitYes } from "../consent";
 import type { ReplyLanguage } from "../language";
 import { baseName, offersFrom, otherOptions, varied, toYou, type Offer } from "../options";
-import { isBrowsing, offersShown, pendingConfirmation, positionIn, searchedOffers, tappedOffer } from "../simple";
+import { asksWhatSuitsNow, isBrowsing, offersShown, pendingConfirmation, positionIn, searchedOffers, tappedOffer } from "../simple";
 import { understand, type Vocabulary, type Wish } from "./understand";
 
 export interface ToolRequest {
@@ -26,6 +27,8 @@ export interface Situation {
   allergens: string[];
   language: ReplyLanguage;
   vocabulary: Vocabulary;
+  /** What suits the hour and the weather. Loaded only when the message asks for it. */
+  moment?: Moment;
 }
 /** Yields one tool call at a time, receives its output, and returns what to say. */
 type Plan = Generator<ToolRequest, string, ToolOutput>;
@@ -87,6 +90,12 @@ export function* planReply(now: Situation): Plan {
   if (/^\W*(thanks?|thank you|shukriya|dhanyavaad)\b/.test(text)) return t("You're welcome!", "Aapka swagat hai!");
 
   const wish = understand(said, vocabulary);
+
+  if (now.moment && asksWhatSuitsNow(said)) {
+    const found = yield call("search_restaurants", { query: now.moment.query, limit: 20 });
+    if (found.restaurants?.length) return `${t(now.moment.english, now.moment.hinglish)}\n\n${showOptions(found)}`;
+    return unavailable(found, wish);
+  }
 
   if (/\b(usual|same as last|last order|hamesha)\b/.test(text)) {
     const [usual] = usuals;

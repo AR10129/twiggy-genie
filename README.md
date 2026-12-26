@@ -92,7 +92,7 @@ npm run dev                  # http://localhost:3000
 | Bonus | Voice in and out (browsers with speech support, such as Chrome) | Done |
 | Bonus | Hinglish, including "haan, kar do" as a yes | Done |
 | Bonus | Group orders by shared link: put a dish in the cart, tap "Order with friends", and send the link. Friends need no account | Done |
-| Bonus | Weather suggestions | Not built |
+| Bonus | Suggestions for the hour and the weather, on the home page and for "what should I eat right now?" | Done |
 
 ## Eval results
 
@@ -137,7 +137,7 @@ If every AI model is unavailable, Genie answers with a rule-based backup (`src/a
 | Latency per reply | median 0.1 s, p95 0.1 s |
 | Cost per task | $0.00000 (0 tokens in, 0 out) |
 | Model | backup |
-| Run | 2026-12-26 13:52 UTC against http://localhost:3000 |
+| Run | 2026-12-26 14:26 UTC against http://localhost:3000 |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 

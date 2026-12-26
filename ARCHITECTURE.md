@@ -95,6 +95,12 @@ Search ranks dishes in code: ones the user has ordered before, then rating, deli
 
 The AI may skip the first result when the user's words call for it. A formula cannot know what "comforting" means. The final yes is never skipped.
 
+## Suggestions for the hour and the weather
+
+`src/commerce/moment.ts` maps the hour and the city's weather to a few dish names. The normal search then finds them, so diet, allergies, budget and closed restaurants apply as always. "What should I eat right now?" is answered by code. If a longer message mentions the weather, the AI is told what it is.
+
+The weather comes from Open-Meteo, which needs no key. It receives the city centre's coordinates, never an address. The answer is kept for 20 minutes per server. If the service takes longer than 1.5 seconds or fails, the hour alone decides.
+
 ## What is cached
 
 Only how the AI read a sentence, as search filters, for 7 days. The key is a hash of the sentence and of the whole prompt, which includes diet, allergies, budget, city and usual orders. A new allergy is therefore a new key.
