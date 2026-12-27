@@ -68,6 +68,19 @@ export const tappedOffer = (now: Situation) => {
   return now.turns.slice(0, -1).toReversed().flatMap((turn) => searchedOffers(turn.calls)).find((offer) => swapText(offer).toLowerCase() === said);
 };
 
+/**
+ * "The same order but under 1000", when the cart already costs less: only the limit changes.
+ * Left to the AI, it once doubled the quantity to use up the money.
+ */
+function onlySetsLimit({ turns, cart, vocabulary }: Situation): boolean {
+  const { said } = turns.at(-1)!;
+  const { maxPrice, hasClue: _, unknown, ...rest } = understand(said, vocabulary);
+  const asksMore = Object.values(rest).some((value) => (Array.isArray(value) ? value.length : value !== undefined && value !== false));
+  return cart.items.length > 0 && maxPrice !== undefined && cart.total <= maxPrice && !asksMore && !said.includes("?")
+    && unknown.every((word) => ["same", "keep", "limit"].includes(word)) && /\b(same|it|this|that|order|limit|budget)\b/i.test(said)
+    && !/\b(more|another|other|else|different|instead|change|swap|cheaper|many|each|per|fill|up to)\b/i.test(said);
+}
+
 /** Messages with exactly one meaning, given what is in the cart and what Genie last said. */
 function isSimple(now: Situation): boolean {
   const { said } = now.turns.at(-1)!;
@@ -85,6 +98,7 @@ function isSimple(now: Situation): boolean {
   if (ONE_MORE.test(said)) return items.length === 1;
   if (QUANTITY.test(said)) return items.length === 1 || (!items.length && !before);
   if (USUAL.test(said)) return now.usuals.length > 0 && (!items.length || restaurant?.name === now.usuals[0]!.restaurant);
+  if (onlySetsLimit(now)) return true;
   return (GREETING.test(said) || VAGUE.test(said)) && !before && !items.length;
 }
 

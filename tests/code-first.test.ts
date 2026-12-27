@@ -282,3 +282,20 @@ describe("a limit above the profile budget", () => {
     expect((await say("yes")).ordered).toBe(false);
   });
 });
+
+describe("a message that only sets a limit", () => {
+  let budget = 600;
+  const start = async () => {
+    const say = chat(await makeUser({ budget: budget++ })); // another budget is another prompt, so no remembered search
+    await say("masala dosa", [{ tool: "search_restaurants", input: { query: "masala dosa" } }, firstOf("Masala Dosa")]);
+    return say;
+  };
+  it.each(["ok the same order but under 1000", "keep it under 1000", "same order, max 1000"])("%s: keeps the quantity, without AI", async (said) => {
+    const { cart, aiCalls, reply } = await (await start())(said);
+    expect({ aiCalls, quantity: cart.items[0]!.quantity, limit: cart.max_total }).toEqual({ aiCalls: 0, quantity: 1, limit: 1000 });
+    expect(reply).toContain("Shall I place this order?");
+  });
+  it.each(["something sweet under 1000", "as many as fit under 1000", "the same but spicy under 1000", "add another one under 1000"])("%s: goes to the AI", async (said) => {
+    expect((await (await start())(said, [{ text: "ok" }, { text: "ok" }])).aiCalls).toBeGreaterThan(0);
+  });
+});
