@@ -8,6 +8,10 @@ Order food in plain language, from Twiggy's own chat or from any AI assistant th
 
 **Demo video (57 seconds):** https://youtu.be/vB9-GKt1gsI
 
+[<img src="docs/demo-video.jpg" alt="Play the Twiggy Genie demo video" width="640">](https://youtu.be/vB9-GKt1gsI)
+
+<sub>[Food photo credits](https://twiggy-genie-cyan-six.vercel.app/credits)</sub>
+
 Built for India AI Open, Round 2 (AI Engineer, Build). Design and trade-offs are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Get a test token
