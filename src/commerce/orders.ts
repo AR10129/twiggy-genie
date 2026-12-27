@@ -3,7 +3,7 @@ import { getDb, type Queryable } from "@/db";
 import { assertCartIsOrderable, clearCart, hashCart, loadCart, type CartView, type LoadedCart } from "./cart";
 import { assertGroupIsOrderable, groupReasons, hashGroup, loadGroup } from "./groups";
 import { secondConfirmationReasons } from "./guardrails";
-import { canCancel, minutesLeft, statusAt, timeline, type OrderStatus, type OrderTiming } from "./lifecycle";
+import { canCancel, history, minutesLeft, statusAt, type OrderStatus, type OrderTiming } from "./lifecycle";
 import { TwiggyError, type Restaurant, type User } from "./types";
 
 const CONFIRMATION_MINUTES = 10;
@@ -165,7 +165,7 @@ function toView(row: OrderRow, items: OrderItem[]): OrderView {
     order_id: row.id, restaurant: row.restaurant, items, total: row.total, status,
     minutes_left: status === "CANCELLED" ? 0 : minutesLeft(row), delivery_address: row.address,
     placed_at: row.placed_at.toISOString(),
-    timeline: timeline(row).map((step) => ({ status: step.status, at: step.at.toISOString() })),
+    timeline: history(row).map((step) => ({ status: step.status, at: step.at.toISOString() })),
   };
 }
 

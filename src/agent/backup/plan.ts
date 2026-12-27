@@ -6,7 +6,7 @@ import { stem, wordsOf } from "@/commerce/words";
 import { isExplicitYes } from "../consent";
 import type { ReplyLanguage } from "../language";
 import { baseName, offersFrom, otherOptions, varied, toYou, type Offer } from "../options";
-import { asksWhatSuitsNow, isBrowsing, offersShown, pendingConfirmation, positionIn, searchedOffers, tappedOffer } from "../simple";
+import { asksWhatSuitsNow, asksWhereOrderIs, isBrowsing, offersShown, pendingConfirmation, positionIn, searchedOffers, tappedOffer } from "../simple";
 import { understand, type Vocabulary, type Wish } from "./understand";
 
 export interface ToolRequest {
@@ -54,6 +54,9 @@ export function* planReply(now: Situation): Plan {
   // The AI has acted in this turn: finish what it started, never repeat it.
   const done = calls.findLast((c) => ["add_to_cart", "preview_order", "place_order"].includes(c.tool));
   if (done?.tool === "place_order") return afterPlacing(done.output);
+  const last = calls.at(-1);
+  if (last?.tool === "cancel_order" && last.output.ok) return cancelledText(last.output);
+  if (last?.tool === "track_order" && last.output.ok && asksWhereOrderIs(said)) return statusText(last.output);
   if (done?.output.ok) {
     const { intro, others } = whatWasPicked();
     return done.tool === "preview_order" ? [intro, describe(done.output, others)].filter(Boolean).join("\n\n") : yield* preview(intro, others);
@@ -277,12 +280,19 @@ export function* planReply(now: Situation): Plan {
   // ---- After ordering ----
 
   function* track(): Plan {
-    const { ok, order: latest, message } = yield call("track_order");
-    if (!ok) return toYou(message);
+    const found = yield call("track_order");
+    return found.ok ? statusText(found) : toYou(found.message);
+  }
+
+  function statusText({ order: latest }: ToolOutput): string {
     const status = String(latest.status).toLowerCase().replaceAll("_", " ");
     const arriving = latest.minutes_left > 0 && latest.status !== "CANCELLED";
     return t(`Your order from ${latest.restaurant} is **${status}**${arriving ? `, about ${latest.minutes_left} minutes away` : ""}.`,
       `${latest.restaurant} wala order **${status}** hai${arriving ? `, lagbhag ${latest.minutes_left} minute lagenge` : ""}.`);
+  }
+
+  function cancelledText({ order: gone }: ToolOutput): string {
+    return t(`Your order from ${gone.restaurant} is cancelled.`, `${gone.restaurant} wala order cancel ho gaya.`);
   }
 
   function* cancel(): Plan {
@@ -290,7 +300,7 @@ export function* planReply(now: Situation): Plan {
     const { ok, order: latest, message } = yield call("track_order");
     if (!ok) return toYou(message);
     const cancelled = yield call("cancel_order", { order_id: latest.order_id });
-    return cancelled.ok ? t(`Your order from ${latest.restaurant} is cancelled.`, `${latest.restaurant} wala order cancel ho gaya.`) : toYou(cancelled.message);
+    return cancelled.ok ? cancelledText(cancelled) : toYou(cancelled.message);
   }
 
   function afterPlacing({ ok, order: placed, message, error_code }: ToolOutput): string {

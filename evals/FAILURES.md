@@ -102,3 +102,17 @@ Real failures found while building, newest last. Results after the changes are i
 - **Seen:** adding photo cards. The reply offered two dishes, but three cards appeared.
 - **Cause:** "Masala Dosa (Regular)" was found inside "Mysore Masala Dosa (Regular)". "The third one" would have picked a dish that was never offered.
 - **Change:** longer names are matched first and each match is used once. Unit tested.
+
+## 18. "Your order has been delivered", 12 seconds after it was placed
+
+- **Seen:** first run of the unseen chats. Asked "where has my food reached?", Genie said it was delivered. It then cancelled the order and told the user that it could not be cancelled.
+- **Missed by the checker:** it only looked for a status word in the reply. Reading the transcript found it, and the score went from 17 to 16 of 20.
+- **Cause:** `track_order` returned the whole planned timeline, including a future DELIVERED step. The AI read the plan as history.
+- **Change:** the tool returns only the steps reached so far and says how many minutes are left, which also helps other assistants. Code now words status and cancellation replies. The checker compares the stated status with the tool's.
+- **Lesson:** do not give a model data that is easy to misread.
+
+## 19. "Perfect, go ahead" was not a yes
+
+- **Seen:** three of the unseen chats. "Yes that's right, order it" and "yes, I am sure" were refused too, and Genie asked for a clear yes.
+- **Cause:** every word must be on a list, and "perfect", "right" and "I am" were not.
+- **Change:** such words are allowed next to a clear yes, never by themselves. "Perfect", "ok great" and "yes that's not right" still do not order. Tested.

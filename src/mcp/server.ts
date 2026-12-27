@@ -34,7 +34,7 @@ const orderSchema = z.object({
   total: z.number(),
   status: z.enum(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]),
   minutes_left: z.number(), delivery_address: z.string(), placed_at: z.string(),
-  timeline: z.array(z.object({ status: z.string(), at: z.string() })),
+  timeline: z.array(z.object({ status: z.string(), at: z.string() })).describe("Steps reached so far"),
 });
 
 const dishFields = {
@@ -259,7 +259,8 @@ export function createTwiggyServer(user: User): McpServer {
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async ({ order_id }) => {
     const order = await trackOrder(user, order_id);
-    return reply(`The order is ${order.status}.`, { order });
+    const left = order.minutes_left > 0 ? ` It is not delivered yet: about ${order.minutes_left} minutes left.` : "";
+    return reply(`The order is ${order.status}.${left}`, { order });
   });
 
   tool("cancel_order", {

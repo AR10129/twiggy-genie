@@ -36,7 +36,9 @@ describe("contract", () => {
     expect(preview).toMatchObject({ ok: true, needs_second_confirmation: false, cart: { total: 343 } });
     const placed = await call("place_order", { confirmation_id: preview.confirmation_id });
     expect(placed).toMatchObject({ ok: true, order: { status: "PLACED", total: 343 } });
-    expect((await call("track_order", { order_id: placed.order.order_id })).ok).toBe(true);
+    const tracked = await call("track_order", { order_id: placed.order.order_id });
+    expect(tracked).toMatchObject({ ok: true, message: expect.stringMatching(/PLACED.*not delivered yet/) });
+    expect(JSON.stringify(tracked)).not.toContain("DELIVERED"); // a planned step once read as done
     expect((await call("cancel_order", { order_id: placed.order.order_id })).order.status).toBe("CANCELLED");
     expect((await call("view_cart")).cart.items).toHaveLength(0);
   });

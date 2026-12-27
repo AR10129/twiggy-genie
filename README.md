@@ -59,6 +59,7 @@ npm run dev                  # http://localhost:3000
 | `npm test` | Unit and MCP protocol tests against an in-memory Postgres |
 | `npm run mcp:smoke` | Places and cancels an order through the running server with the official MCP client |
 | `npm run eval` | Runs all 40 sample intents end to end and updates the results below |
+| `npm run eval:unseen` | Runs 20 chats that were committed before Genie first saw them |
 | `npm run eval:chat` | Checks multi-turn edits, conditional yeses and Hinglish against the running app |
 
 `mcp:smoke` accepts a URL and `eval` accepts `--url`, so both can test the deployed app.
@@ -124,6 +125,19 @@ How to read this:
 - The 40 intents are 13 distinct sentences, and the prompt and tools were improved with them in view. Earlier full runs scored 34 and 37. This shows the known cases work, not a general success rate.
 - `npm run eval:chat` (10 multi-turn and Hinglish checks) also passed.
 
+### Chats Genie had never seen
+
+The 40 sample intents were in view while Genie was built. So 20 new chats (`evals/unseen.ts`) were committed first and then run once on the live app.
+
+| Run | Score |
+|---|---|
+| **First, on unseen chats** (27 Dec, 08:39 UTC) | **16 of 20**, with no diet, allergy or budget rule broken and no order without a yes |
+
+- Three failures were safe but annoying: Genie did not accept "perfect, go ahead" or "yes, I am sure" as a yes.
+- One was serious: Genie said a new order had already been delivered. The checker had passed it, and reading the transcript found it.
+- Both causes are fixed and tested. Details are in failures 18 and 19 of [evals/FAILURES.md](evals/FAILURES.md), and the full first run is in [unseen-first-run.json](evals/unseen-first-run.json).
+- One pass was lenient: asked for as many plates as ₹500 covers, Genie bought one at ₹341, though a cheaper restaurant would have allowed two.
+
 ### Without any AI model
 
 If every AI model is unavailable, Genie answers with a rule-based backup (`src/agent/backup`) and says so in the chat. The same intents on the backup alone, with `GENIE_MODELS=none`:
@@ -138,7 +152,7 @@ If every AI model is unavailable, Genie answers with a rule-based backup (`src/a
 | Latency per reply | median 0.1 s, p95 0.1 s |
 | Cost per task | $0.00000 (0 tokens in, 0 out) |
 | Model | backup |
-| Run | 2026-12-26 14:26 UTC against http://localhost:3000 |
+| Run | 2026-12-27 08:51 UTC against http://localhost:3000 |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 

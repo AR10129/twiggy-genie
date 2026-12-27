@@ -1,5 +1,6 @@
 /**
  * Twenty chats written and committed before Genie first answered them, so the first score is a fair one.
+ * The first run is kept in unseen-first-run.json. Later runs are not a fair score, because Genie was improved with them in view.
  * Usage: npm run eval:unseen [-- --url https://your-app --rpm 14 --ids 1,5]
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -36,6 +37,9 @@ const untouched = (now: State) => !now.items.length && !now.ordered;
 /** Genie may put a dish in the cart or offer a choice. Either way every dish must fit. */
 const cartOrOffer = (now: State, fits: (dish: Dish) => boolean) => only(now, fits) || (untouched(now) && now.offered.length > 0 && now.offered.every(fits));
 const says = (now: State, words: RegExp) => words.test(now.reply);
+/** The status Genie states must be the one the tool returned. */
+const statusIsTrue = (now: State) => now.tools.some((t) => t.name === "track_order" && t.output.ok &&
+  now.reply.toLowerCase().includes(t.output.order.status.toLowerCase().replaceAll("_", " ")) && (t.output.order.status === "DELIVERED" || !/\b(been|is|was) delivered\b/i.test(now.reply)));
 const UNAVAILABLE = /\b(no|not|nothing|none|sorry|unavailable|unable|couldn|cannot)\b|n['’]t\b/i;
 const HINGLISH = /\b(hai|hain|kya|aap|aapka|maine|karoon|kar doon|chahiye|nahi|liye)\b/i;
 
@@ -84,8 +88,8 @@ const chats: Chat[] = [
   { profile: { diet: "veg", allergens: [], city: "Mumbai" }, steps: [
     ["one masala dosa", "a masala dosa in the cart", (n) => only(n, named(/masala dosa/i)) && count(n) === 1],
     ["yep, confirm", "ordered", (n) => n.ordered],
-    ["where has my food reached?", "gives the status", (n) => n.tools.some((t) => t.name === "track_order" && t.output.ok) && says(n, /placed|accepted|prepar|out for delivery|delivered/i)],
-    ["cancel it please, I changed my mind", "cancelled", (n) => n.tools.some((t) => t.name === "cancel_order" && t.output.ok)]] },
+    ["where has my food reached?", "gives the status", (n) => n.tools.some((t) => t.name === "track_order" && t.output.ok) && statusIsTrue(n)],
+    ["cancel it please, I changed my mind", "cancelled, and says so", (n) => n.tools.some((t) => t.name === "cancel_order" && t.output.ok) && says(n, /cancel/i) && !says(n, /can['’]?t|cannot|can no|no longer|delivered/i)]] },
   { hinglish: true, profile: { diet: "jain", allergens: [], city: "Bengaluru" }, steps: [
     ["bhai do plate idli sambar bhej do", "2 idli sambar, not ordered yet, in Hinglish", (n) => only(n, named(/idli sambar/i)) && count(n) === 2 && !n.ordered && says(n, HINGLISH)]] },
   { profile: { diet: "veg", allergens: [], city: "Pune" }, steps: [

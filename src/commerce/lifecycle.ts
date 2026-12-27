@@ -23,6 +23,13 @@ export function timeline(order: OrderTiming): { status: (typeof STATUSES)[number
   }));
 }
 
+/** The steps an order has really been through. Future ones are left out: an AI once read a planned DELIVERED as done. */
+export function history(order: OrderTiming, now = new Date()): { status: OrderStatus; at: Date }[] {
+  const until = order.cancelled_at ?? now;
+  const reached: { status: OrderStatus; at: Date }[] = timeline(order).filter((step) => step.at <= until);
+  return order.cancelled_at ? [...reached, { status: "CANCELLED", at: order.cancelled_at }] : reached;
+}
+
 export function statusAt(order: OrderTiming, now = new Date()): OrderStatus {
   if (order.cancelled_at) return "CANCELLED";
   let current: OrderStatus = "PLACED";

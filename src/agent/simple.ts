@@ -30,6 +30,10 @@ const MOMENT = whole([
 ].join("|"));
 const POSITION = whole("(?:(?:i'll|i will) (?:take|have) )?(?:the )?(first|second|third|1st|2nd|3rd|pehla|doosra|dusra|teesra)(?: (?:one|option|wala))?");
 
+/** Only about where an order is. "Where is it? If it is late, cancel it" still needs the AI. */
+export const asksWhereOrderIs = (message: string) =>
+  /\b(where|track|status|reached|arriv\w*|how long|when|kahan|kidhar|kab|kitni der)\b/i.test(message) && !/\b(cancel|change|add|order (?:a|an|another|me))\b/i.test(message);
+
 /** The user leaves the choice to the hour and the weather. */
 export const asksWhatSuitsNow = (message: string) => MOMENT.test(message);
 
@@ -98,6 +102,9 @@ function isMechanical(now: Situation, previewed: boolean): boolean {
   // Something in the message needs an answer in words.
   const plain = !wish.unknown.length && !wish.uncheckable.length && searches <= 1 && (!said.includes("?") || /^\W*(can|could|may|will)\b/i.test(said));
 
+  // What happened to an order is a fact, so code words it.
+  if (last.tool === "cancel_order") return true;
+  if (last.tool === "track_order") return asksWhereOrderIs(said);
   if (last.tool === "search_restaurants") return searches === 1 && isBrowsing(said) && Boolean(last.output.restaurants?.length);
   if (last.tool === "preview_order") return plain && calls.some((c) => c.tool === "add_to_cart");
   if (last.tool !== "add_to_cart") return false;

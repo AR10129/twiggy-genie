@@ -257,3 +257,14 @@ describe("what suits now", () => {
     vi.restoreAllMocks();
   });
 });
+
+it("states what really happened to an order, whatever the AI would say", async () => {
+  const say = chat(await makeUser());
+  await say("masala dosa", [{ tool: "search_restaurants", input: { query: "masala dosa" } }, firstOf("Masala Dosa")]);
+  expect((await say("yes, I am sure")).ordered).toBe(true);
+  const where = await say("where has my food reached?", [{ tool: "track_order", input: {} }]);
+  expect(where).toMatchObject({ aiCalls: 1, reply: expect.stringMatching(/\*\*placed\*\*, about \d+ minutes away/) });
+  const id = where.tools[0]!.output.order.order_id;
+  const gone = await say("cancel it please, I changed my mind", [{ tool: "cancel_order", input: { order_id: id } }]);
+  expect(gone).toMatchObject({ aiCalls: 1, reply: expect.stringMatching(/is cancelled/) });
+});
