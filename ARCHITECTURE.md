@@ -1,7 +1,7 @@
 # Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
   A[Claude, Cursor, MCP Inspector] -->|Streamable HTTP + bearer token| M["/mcp"]
   B[Genie web app] -->|session cookie| C["/api/chat"]
   B --> R[REST API]
@@ -51,7 +51,7 @@ erDiagram
 A prompt that says "always confirm" is a request. A model can forget it or be talked out of it. `place_order` therefore needs an id that only `preview_order` creates. The id:
 
 - belongs to one user, works once and expires after 10 minutes
-- carries a hash of the dishes, quantities, prices, address, diet and allergies, so any change makes it useless
+- carries a hash of the dishes, quantities, prices, address, diet, allergies and any stated limit, so any change makes it useless
 - is checked in a transaction that locks the cart, so a double click cannot order twice
 
 Above ₹2,000 or the profile budget, the first `place_order` returns a second id instead of ordering, and the user must agree again. The profile budget is only a default: "under 1000" said for this order replaces it, and that limit is enforced instead. In Genie a limit above the budget counts only if the user really typed the number, so the AI cannot raise it.

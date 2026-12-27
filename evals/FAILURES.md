@@ -116,3 +116,10 @@ Real failures found while building, newest last. Results after the changes are i
 - **Seen:** three of the unseen chats. "Yes that's right, order it" and "yes, I am sure" were refused too, and Genie asked for a clear yes.
 - **Cause:** every word must be on a list, and "perfect", "right" and "I am" were not.
 - **Change:** such words are allowed next to a clear yes, never by themselves. "Perfect", "ok great" and "yes that's not right" still do not order. Tested.
+
+## 20. "The same order but under 1000" doubled the order
+
+- **Seen:** using the live app with five fruit custards (₹500) in the cart. Genie changed them to ten, to reach ₹1,000. It still asked before ordering, so nothing was bought.
+- **Cause:** the AI read a limit as a target.
+- **Change:** when a message only sets a limit and the cart already fits it, code keeps the quantity and stores the limit. "Something sweet under 1000" still goes to the AI. Tested.
+- **Also changed:** a limit stated for an order now replaces the profile budget, so Genie no longer asks twice about a price the user has just allowed. In Genie it counts only if the user typed the number.

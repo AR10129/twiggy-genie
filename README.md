@@ -104,12 +104,12 @@ Each intent gets a fresh user. The runner talks to the app over HTTP, answers "y
 |---|---|
 | Task success | 40 of 40 (100%) |
 | Constraint violations | 0 |
-| Average tool calls per task | 2.4 |
-| Average AI calls per task | 1.9. Code answers the other steps |
-| Latency per reply | median 1.7 s, p95 8.6 s |
-| Cost per task | not computed: more than one model answered, or its price is unknown |
+| Average tool calls per task | 2.5 |
+| Average AI calls per task | 2.0. Code answers the other steps |
+| Latency per reply | median 1.9 s, p95 7.7 s |
+| Cost per task | $0.00177 (5384 tokens in, 67 out) |
 | Model | gemini-3.5-flash-lite, openai/gpt-oss-120b, backup |
-| Run | 2026-12-26 14:42 UTC against https://twiggy-genie-cyan-six.vercel.app |
+| Run | 2026-12-27 09:54 UTC against https://twiggy-genie-cyan-six.vercel.app |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 
@@ -118,9 +118,10 @@ No failures in this run.
 
 How to read this:
 
-- This is one full pass with no reruns. Near its end, Gemini's free limit of 500 requests a day ran out. The fallbacks took over: Groq helped with 5 of the 40 tasks and the rule-based backup with 3.
-- The pass before it (14:10 UTC) also scored 40 of 40, on Gemini alone, and cost $0.00184 per task.
-- The slowest replies depend on the free Gemini tier. The 95th percentile was 4.5 s at midday and 8.6 s in this evening run. When a model hangs, Genie waits up to 10 s before it tries the next one.
+- This is one full pass with no reruns. Gemini was briefly overloaded, so Groq answered 2 of the 40 tasks, one of them with help from the rule-based backup.
+- The script cannot price a run that used several models. The cost here was worked out from the server's log of every AI call, at list prices ($0.30 and $2.50 per million tokens in and out for Gemini, $0.33 and $0.71 for Groq).
+- One pass was lenient: refusing egg fried rice for an egg allergy (intent 40), Genie suggested chicken or veg fried rice, which no menu has. Nothing can be ordered that way, but the checker should have caught it.
+- The slowest replies depend on the free Gemini tier. The 95th percentile was 4.5 s and 8.6 s in two earlier runs. When a model hangs, Genie waits up to 10 s before it tries the next one.
 - Before code took over the simple steps, the same intents needed 3.8 AI calls, a median of 6.6 s per reply and $0.00398 per task.
 - The 40 intents are 13 distinct sentences, and the prompt and tools were improved with them in view. Earlier full runs scored 34 and 37. This shows the known cases work, not a general success rate.
 - `npm run eval:chat` (10 multi-turn and Hinglish checks) also passed.
@@ -168,7 +169,7 @@ What failed along the way, and what changed, is in [evals/FAILURES.md](evals/FAI
 
 | Where | How AI was used | How it was checked |
 |---|---|---|
-| Code | Written with Claude Code from the brief | Type checks, 190+ automated tests, a real MCP client |
+| Code | Written with Claude Code from the brief | Type checks, 270+ automated tests, a real MCP client |
 | Dataset review | Claude Code profiled the data and found unlabelled fish, 8 poisoned descriptions and impossible intents | Each finding became a test or an eval rule |
 | Eval checker | The first version passed any safe dish, so "chicken biryani" was satisfied by paneer biryani | Tightened to compare the cart with the request |
 | Genie at runtime | Understands requests, picks from ranked dishes, writes replies that code cannot | Every action goes through the coded rules |
