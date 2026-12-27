@@ -123,3 +123,10 @@ Real failures found while building, newest last. Results after the changes are i
 - **Cause:** the AI read a limit as a target.
 - **Change:** when a message only sets a limit and the cart already fits it, code keeps the quantity and stores the limit. "Something sweet under 1000" still goes to the AI. Tested.
 - **Also changed:** a limit stated for an order now replaces the profile budget, so Genie no longer asks twice about a price the user has just allowed. In Genie it counts only if the user typed the number.
+
+## Known gaps
+
+Passes that were too lenient, found by reading the transcripts. Neither can break a safety rule.
+
+- **Intent 40, final run:** refusing egg fried rice for an egg allergy, Genie suggested chicken or veg fried rice, which no menu has. Asking for one would find nothing.
+- **Unseen chat, "as many plates as ₹500 covers":** Genie bought one at ₹341, though a cheaper restaurant would have allowed two.

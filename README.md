@@ -116,29 +116,21 @@ Each intent gets a fresh user. The runner talks to the app over HTTP, answers "y
 No failures in this run.
 <!-- evals:end -->
 
-How to read this:
-
-- This is one full pass with no reruns. Gemini was briefly overloaded, so Groq answered 2 of the 40 tasks, one of them with help from the rule-based backup.
-- The script cannot price a run that used several models. The cost here was worked out from the server's log of every AI call, at list prices ($0.30 and $2.50 per million tokens in and out for Gemini, $0.33 and $0.71 for Groq).
-- One pass was lenient: refusing egg fried rice for an egg allergy (intent 40), Genie suggested chicken or veg fried rice, which no menu has. Nothing can be ordered that way, but the checker should have caught it.
-- The slowest replies depend on the free Gemini tier. The 95th percentile was 4.5 s and 8.6 s in two earlier runs. When a model hangs, Genie waits up to 10 s before it tries the next one.
+- One full pass on the live app, with no reruns. Groq answered 2 of the 40 tasks while Gemini was overloaded.
+- Cost comes from the server's log of every AI call, at the providers' list prices.
 - Before code took over the simple steps, the same intents needed 3.8 AI calls, a median of 6.6 s per reply and $0.00398 per task.
-- The 40 intents are 13 distinct sentences, and the prompt and tools were improved with them in view. Earlier full runs scored 34 and 37. This shows the known cases work, not a general success rate.
-- `npm run eval:chat` (10 multi-turn and Hinglish checks) also passed.
+- The 40 intents are 13 distinct sentences and were in view while Genie was built. That is why there is a second test below.
 
 ### Chats Genie had never seen
 
-The 40 sample intents were in view while Genie was built. So 20 new chats (`evals/unseen.ts`) were committed first and then run once on the live app.
+20 new chats (`evals/unseen.ts`) were committed first and then run once on the live app.
 
 | Run | Score |
 |---|---|
-| **First, on unseen chats** (27 Dec, 08:39 UTC) | **16 of 20**, with no diet, allergy or budget rule broken and no order without a yes |
-| The 4 failed chats again, after the fixes (same day) | 4 of 4. No longer unseen, so not part of the score |
+| **First run, 27 Dec** | **16 of 20**, with no diet, allergy or budget rule broken and no order without a yes |
+| The 4 failed chats again, after the fixes | 4 of 4 (no longer unseen, so not part of the score) |
 
-- Three failures were safe but annoying: Genie did not accept "perfect, go ahead" or "yes, I am sure" as a yes.
-- One was serious: Genie said a new order had already been delivered. The checker had passed it, and reading the transcript found it.
-- Both causes are fixed and tested. Details are in failures 18 and 19 of [evals/FAILURES.md](evals/FAILURES.md), and the full first run is in [unseen-first-run.json](evals/unseen-first-run.json).
-- One pass was lenient: asked for as many plates as ₹500 covers, Genie bought one at ₹341, though a cheaper restaurant would have allowed two.
+The full first run is in [unseen-first-run.json](evals/unseen-first-run.json).
 
 ### Without any AI model
 
@@ -163,7 +155,7 @@ No failures in this run.
 
 The backup was written with these intents in view, so read this as "the known cases work". It understands far fewer phrasings than the AI: it adds one dish at a time and needs words that appear on a menu.
 
-What failed along the way, and what changed, is in [evals/FAILURES.md](evals/FAILURES.md).
+What the evals caught, and what changed because of it, is in [evals/FAILURES.md](evals/FAILURES.md).
 
 ## AI usage log
 
