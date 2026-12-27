@@ -132,6 +132,7 @@ The 40 sample intents were in view while Genie was built. So 20 new chats (`eval
 | Run | Score |
 |---|---|
 | **First, on unseen chats** (27 Dec, 08:39 UTC) | **16 of 20**, with no diet, allergy or budget rule broken and no order without a yes |
+| The 4 failed chats again, after the fixes (same day) | 4 of 4. No longer unseen, so not part of the score |
 
 - Three failures were safe but annoying: Genie did not accept "perfect, go ahead" or "yes, I am sure" as a yes.
 - One was serious: Genie said a new order had already been delivered. The checker had passed it, and reading the transcript found it.
