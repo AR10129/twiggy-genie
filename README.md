@@ -6,6 +6,8 @@ Order food in plain language, from Twiggy's own chat or from any AI assistant th
 
 **Live:** https://twiggy-genie-cyan-six.vercel.app (choose "Try it as a guest")
 
+**Demo video (57 seconds):** https://youtu.be/vB9-GKt1gsI
+
 Built for India AI Open, Round 2 (AI Engineer, Build). Design and trade-offs are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Get a test token
