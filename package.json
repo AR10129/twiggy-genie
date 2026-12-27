@@ -16,7 +16,8 @@
     "mcp:smoke": "tsx scripts/mcp-smoke.ts",
     "eval": "tsx evals/run.ts",
     "eval:chat": "tsx evals/conversations.ts",
-    "eval:unseen": "tsx evals/unseen.ts"
+    "eval:unseen": "tsx evals/unseen.ts",
+    "eval:attacks": "tsx evals/attacks.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.149",

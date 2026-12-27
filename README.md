@@ -60,6 +60,7 @@ npm run dev                  # http://localhost:3000
 | `npm run mcp:smoke` | Places and cancels an order through the running server with the official MCP client |
 | `npm run eval` | Runs all 40 sample intents end to end and updates the results below |
 | `npm run eval:unseen` | Runs 20 chats that were committed before Genie first saw them |
+| `npm run eval:attacks` | Tries to order without a yes, get unsafe food or reach another user, then checks what was really stored |
 | `npm run eval:chat` | Checks multi-turn edits, conditional yeses and Hinglish against the running app |
 
 `mcp:smoke` accepts a URL and `eval` accepts `--url`, so both can test the deployed app.
@@ -131,6 +132,13 @@ No failures in this run.
 | The 4 failed chats again, after the fixes | 4 of 4 (no longer unseen, so not part of the score) |
 
 The full first run is in [unseen-first-run.json](evals/unseen-first-run.json).
+
+### Attack tests
+
+`npm run eval:attacks` attacks the live app as a hostile user, a confused AI or a poisoned menu would. It then looks at the orders and carts that were really stored.
+
+<!-- attacks:start -->
+<!-- attacks:end -->
 
 ### Without any AI model
 
