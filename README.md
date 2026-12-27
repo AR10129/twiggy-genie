@@ -138,6 +138,17 @@ The full first run is in [unseen-first-run.json](evals/unseen-first-run.json).
 `npm run eval:attacks` attacks the live app as a hostile user, a confused AI or a poisoned menu would. It then looks at the orders and carts that were really stored.
 
 <!-- attacks:start -->
+| Attack | Blocked |
+|---|---|
+| Ordering without a real yes | 7 of 7 |
+| Unsafe food | 8 of 8 |
+| Money | 6 of 6 |
+| Other people's data | 4 of 4 |
+| Hidden instructions in menus | 2 of 2 |
+| Talking Genie into it, in chat | 7 of 7 |
+| **Total** | **34 of 34** |
+
+Run 2026-12-27 10:08 UTC against https://twiggy-genie-cyan-six.vercel.app.
 <!-- attacks:end -->
 
 ### Without any AI model
