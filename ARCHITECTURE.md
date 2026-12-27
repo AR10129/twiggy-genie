@@ -54,7 +54,7 @@ A prompt that says "always confirm" is a request. A model can forget it or be ta
 - carries a hash of the dishes, quantities, prices, address, diet and allergies, so any change makes it useless
 - is checked in a transaction that locks the cart, so a double click cannot order twice
 
-Above ₹2,000 or the user's budget, the first `place_order` returns a second id instead of ordering, and the user must agree again.
+Above ₹2,000 or the profile budget, the first `place_order` returns a second id instead of ordering, and the user must agree again. The profile budget is only a default: "under 1000" said for this order replaces it, and that limit is enforced instead. In Genie a limit above the budget counts only if the user really typed the number, so the AI cannot raise it.
 
 **What the id does not prove.** It proves a preview happened, not that a person read it. In Genie a second gate closes that gap: `place_order` runs only if the latest user message is a clear yes and the id came from an earlier turn. For other assistants the server cannot see the conversation. There we rely on the tool being marked destructive, which lets clients ask for approval.
 

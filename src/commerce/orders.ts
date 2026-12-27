@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { getDb, type Queryable } from "@/db";
-import { assertCartIsOrderable, clearCart, hashCart, loadCart, type CartView, type LoadedCart } from "./cart";
+import { assertCartIsOrderable, budgetFor, clearCart, hashCart, loadCart, type CartView, type LoadedCart } from "./cart";
 import { assertGroupIsOrderable, groupReasons, hashGroup, loadGroup } from "./groups";
 import { secondConfirmationReasons } from "./guardrails";
 import { canCancel, history, minutesLeft, statusAt, type OrderStatus, type OrderTiming } from "./lifecycle";
@@ -35,7 +35,7 @@ async function loadBasket(q: Queryable, user: User, groupId: string | null): Pro
   const cart = await loadCart(q, user);
   assertCartIsOrderable(user, cart);
   const allergens = [...new Set([...user.allergens, ...cart.view.avoid_allergens])];
-  return { ...cart, hash: hashCart(user, cart.view), reasons: secondConfirmationReasons(cart.view.total, user.budget, allergens) };
+  return { ...cart, hash: hashCart(user, cart.view), reasons: secondConfirmationReasons(cart.view.total, budgetFor(user, cart.view), allergens) };
 }
 
 async function issueConfirmation(q: Queryable, user: User, { hash, reasons }: Basket, groupId: string | null, stage: 1 | 2) {

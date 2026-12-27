@@ -42,7 +42,11 @@ export function offersNamed(reply: string, offers: Offer[]): Offer[] {
 }
 
 /** Tool messages speak about "the user". Shown to that user, they say "you". */
-export const toYou = (message: string) => message.replace(/this user has/gi, "You have").replace(/the user is/gi, "you are").replace(/the user's/gi, "your").replace(/\bThe user\b/g, "You").replace(/the user/gi, "you");
+/** Tools end some messages with a note to the AI, such as "Ask the user to confirm." People should not see it. */
+const NOTE_TO_AI = /^(Ask|Call|Show|Offer|Tell|Use)\b/;
+
+export const toYou = (message: string) => message.split(/(?<=[.!?])\s+/).filter((sentence) => !NOTE_TO_AI.test(sentence)).join(" ")
+  .replace(/this user has/gi, "You have").replace(/the user is/gi, "you are").replace(/\bThe user's/g, "Your").replace(/the user's/gi, "your").replace(/\bThe user\b/g, "You").replace(/the user/gi, "you");
 
 /** What an option button sends. Code recognises exactly this text, so tapping a button needs no AI. */
 export const swapText = (offer: Offer) => `Swap it for ${offer.name} from ${offer.restaurant.name}`;

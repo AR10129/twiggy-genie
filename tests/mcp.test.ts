@@ -89,6 +89,22 @@ describe("budget traps", () => {
     const { call, preview } = await previewed({ budget: 500 }, "D0001", 2);
     expect((await call("place_order", { confirmation_id: preview.confirmation_id })).error_code).toBe("SECOND_CONFIRMATION_REQUIRED");
   });
+  it("a limit stated for this order replaces the profile budget, but not the ₹2,000 rule", async () => {
+    const { call } = await connect(await makeUser({ budget: 500 }));
+    await call("add_to_cart", { dish_id: "D0001", quantity: 2, max_total: 1000 });
+    const preview = await call("preview_order");
+    expect(preview).toMatchObject({ needs_second_confirmation: false, cart: { total: 686 } });
+    expect((await call("place_order", { confirmation_id: preview.confirmation_id })).ok).toBe(true);
+    await call("add_to_cart", { dish_id: "D0001", quantity: 6, max_total: 3000 });
+    expect((await call("preview_order")).needs_second_confirmation).toBe(true);
+  });
+  it("dropping the limit after a preview makes that preview useless", async () => {
+    const { call } = await connect(await makeUser({ budget: 500 }));
+    await call("add_to_cart", { dish_id: "D0001", quantity: 2, max_total: 1000 });
+    const preview = await call("preview_order");
+    await call("add_to_cart", { dish_id: "D0001", quantity: 2, mode: "set", max_total: null });
+    expect((await call("place_order", { confirmation_id: preview.confirmation_id })).error_code).toBe("CART_CHANGED");
+  });
   it("enforces a limit stated for this order and leaves the cart unchanged", async () => {
     const { call } = await connect(await makeUser());
     await call("add_to_cart", { dish_id: "D0001", max_total: 400 });

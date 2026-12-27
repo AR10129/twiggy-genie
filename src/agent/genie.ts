@@ -39,6 +39,10 @@ async function connectToTwiggy(user: User): Promise<Client> {
   return client;
 }
 
+/** "under 1,000" and "1k" are both 1000. */
+const typedNumbers = (text: string) =>
+  new Set([...text.replace(/(\d),(?=\d)/g, "$1").matchAll(/(\d+(?:\.\d+)?)\s?(k\b)?/gi)].map(([, number, k]) => Number(number) * (k ? 1000 : 1)));
+
 const blocked = (message: string) => ({ ok: false, error_code: "USER_CONSENT_REQUIRED", message });
 
 /**
@@ -46,9 +50,11 @@ const blocked = (message: string) => ({ ok: false, error_code: "USER_CONSENT_REQ
  * place_order runs only if the latest user message is an explicit yes and the confirmation was issued in
  * an earlier turn, so the model can never preview and order in the same breath.
  *
+ * A limit above the profile budget saves the user a second yes, so it counts only if the user typed that number.
+ *
  * It also reads limits and allergens straight from the user's words, so they hold even if the model forgets them.
  */
-export async function genieTools(client: Client, userSaidYes: boolean, said = ""): Promise<ToolSet> {
+export async function genieTools(client: Client, userSaidYes: boolean, said = "", budget: number | null = null, allSaid = said): Promise<ToolSet> {
   const issuedThisTurn = new Set<unknown>();
   const { tools } = await client.listTools();
   const stated = understand(said, { dishes: [], restaurants: [] });
@@ -67,6 +73,7 @@ export async function genieTools(client: Client, userSaidYes: boolean, said = ""
           }
           if (!userSaidYes) return blocked("Not ordered. The user's last message is not a clear yes. Ask them to confirm.");
         }
+        if (typeof args.max_total === "number" && budget !== null && args.max_total > budget && !typedNumbers(allSaid).has(args.max_total)) delete args.max_total;
         if (definition.name === "add_to_cart" && args.quantity !== 0) {
           if (stated.maxPrice && !perDish) args.max_total ??= stated.maxPrice;
           if (stated.avoid.length) args.avoid_allergens = [...new Set([...((args.avoid_allergens as string[] | undefined) ?? []), ...stated.avoid])];
@@ -110,7 +117,7 @@ export async function runGenie(user: User, messages: GenieMessage[], onUse?: (mo
     model: models.length ? codeFirst(situation, answers, { onUse, cache }) : answers,
     instructions: systemPrompt({ user, cart, usuals, moment, now: new Date(), language }),
     messages: await convertToModelMessages(messages),
-    tools: await genieTools(client, isExplicitYes(said, cart.items.map((item) => item.name)), said),
+    tools: await genieTools(client, isExplicitYes(said, cart.items.map((item) => item.name)), said, user.budget, messages.filter((m) => m.role === "user").map(textOf).join("\n")),
     stopWhen: isStepCount(12),
     temperature: 0.2,
     maxRetries: 0, // withFallback handles failures

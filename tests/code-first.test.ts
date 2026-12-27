@@ -268,3 +268,17 @@ it("states what really happened to an order, whatever the AI would say", async (
   const gone = await say("cancel it please, I changed my mind", [{ tool: "cancel_order", input: { order_id: id } }]);
   expect(gone).toMatchObject({ aiCalls: 1, reply: expect.stringMatching(/is cancelled/) });
 });
+
+describe("a limit above the profile budget", () => {
+  const order = (max_total?: number) => [SPICY, { tool: "add_to_cart", input: (prompt: unknown) => ({ dish_id: JSON.stringify(prompt).match(/"dish_id":"(D\\d+)"/)?.[1] ?? "D0001", quantity: 2, ...(max_total ? { max_total } : {}) }) }] as Script;
+  it.each([["two spicy dishes under 1000", 1000], ["two spicy dishes, max 1,000", 1000]])("%s: one yes is enough", async (said, limit) => {
+    const say = chat(await makeUser({ budget: 200 }));
+    expect((await say(said, order(limit))).cart.max_total).toBe(limit);
+    expect((await say("yes")).ordered).toBe(true);
+  });
+  it("is ignored when only the AI said it", async () => {
+    const say = chat(await makeUser({ budget: 200 }));
+    expect((await say("two spicy dishes", order(5000))).cart.max_total).toBeNull();
+    expect((await say("yes")).ordered).toBe(false);
+  });
+});

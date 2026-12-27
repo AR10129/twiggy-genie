@@ -191,7 +191,7 @@ export function createTwiggyServer(user: User): McpServer {
       replace_cart: z.boolean().default(false).describe("Empty the cart first. Only after the user agrees"),
       avoid_allergens: z.array(z.string()).optional().describe("Allergens the user mentioned for this order"),
       max_total: z.number().int().positive().nullable().optional()
-        .describe("Spending limit the user stated for this order. null removes it, only if the user says so"),
+        .describe("Spending limit the user stated for this order, never your own guess. It replaces the profile budget. null removes it, only if the user says so"),
     },
     outputSchema: { ...envelope, cart: cartSchema.optional() },
     annotations: { destructiveHint: false, openWorldHint: false },
@@ -235,7 +235,7 @@ export function createTwiggyServer(user: User): McpServer {
     title: "Place the order",
     description:
       "Orders the previewed cart. Requires the confirmation_id from preview_order and the user's explicit yes. " +
-      "Above ₹2,000 or the user's budget it returns SECOND_CONFIRMATION_REQUIRED: ask the user again, then call it once more, passing the returned second_confirmation_id as confirmation_id.",
+      "Above ₹2,000, or above the profile budget when no max_total was set, it returns SECOND_CONFIRMATION_REQUIRED: ask the user again, then call it once more, passing the returned second_confirmation_id as confirmation_id.",
     inputSchema: { confirmation_id: z.string().describe("From preview_order, or the second_confirmation_id from SECOND_CONFIRMATION_REQUIRED. Works once and expires") },
     outputSchema: { ...envelope, order: orderSchema.optional() },
     annotations: { destructiveHint: true, idempotentHint: false, openWorldHint: false },

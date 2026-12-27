@@ -153,7 +153,7 @@ If every AI model is unavailable, Genie answers with a rule-based backup (`src/a
 | Latency per reply | median 0.1 s, p95 0.1 s |
 | Cost per task | $0.00000 (0 tokens in, 0 out) |
 | Model | backup |
-| Run | 2026-12-27 08:51 UTC against http://localhost:3000 |
+| Run | 2026-12-27 09:27 UTC against http://localhost:3000 |
 
 6 of these requests cannot be met from the dataset (for example, no restaurant in that city sells the dish). They pass only if Genie says so and orders nothing silently.
 

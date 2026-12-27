@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { planReply, type ToolOutput } from "@/agent/backup/plan";
 import { understand, type Vocabulary } from "@/agent/backup/understand";
 import { runGenie, textOf, type GenieMessage } from "@/agent/genie";
+import { toYou } from "@/agent/options";
 import { viewCart } from "@/commerce/cart";
 import type { User } from "@/commerce/types";
 import { makeUser, useTestDb } from "./helpers";
@@ -162,3 +163,19 @@ describe("ordering with no AI model", () => {
     expect(replaced.cart.items.map((i) => i.name).join()).toContain("Chocolate Brownie");
   });
 });
+
+it("answers the message when the AI tried to order without a yes and then failed", () => {
+  const item = { dish_id: "D1", name: "Fruit Custard", quantity: 5, unit_price: 100, line_total: 500, spice_level: 0 };
+  const plan = planReply({
+    turns: [{ said: "ok the same order but under 1000", calls: [{ tool: "place_order", input: {}, output: { ok: false, error_code: "USER_CONSENT_REQUIRED", message: "Not ordered. The user's last message is not a clear yes. Ask them to confirm." } }] }],
+    cart: { restaurant: { id: "R1", name: "Desi Cafe 55" }, items: [item], total: 500, eta_minutes: 37, avoid_allergens: [], max_total: null } as never,
+    usuals: [], allergens: [], language: "English", vocabulary: { dishes: ["Fruit Custard"], restaurants: [] },
+  });
+  expect(plan.next().value).toEqual({ tool: "add_to_cart", input: { dish_id: "D1", quantity: 5, mode: "set", max_total: 1000 } });
+});
+
+it.each([
+  ["Not ordered. The user's last message is not a clear yes. Ask them to confirm.", "Not ordered. Your last message is not a clear yes."],
+  ["Not ordered. The total ₹740 is above the user's ₹600 budget. Ask the user to confirm again, then call place_order.", "Not ordered. The total ₹740 is above your ₹600 budget."],
+  ["This confirmation id has expired. Call preview_order again.", "This confirmation id has expired."],
+])("keeps notes to the AI away from people: %s", (message, shown) => expect(toYou(message)).toBe(shown));

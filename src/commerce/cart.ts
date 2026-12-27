@@ -81,6 +81,12 @@ export interface CartCheck {
   status: "ok" | "ask" | "no";
 }
 
+/**
+ * The profile budget is a default. A limit stated for this order replaces it, because the user has just decided.
+ * The limit itself is enforced on every change, and the ₹2,000 rule still applies.
+ */
+export const budgetFor = (user: Pick<User, "budget">, view: Pick<CartView, "max_total">) => (view.max_total === null ? user.budget : null);
+
 const DIET_LABEL = { veg: "Vegetarian", jain: "Jain", eggetarian: "Eggetarian" };
 
 /** Each of the user's rules and whether this cart meets it, for the order slip. Uses the same guardrails that stop an order. */
@@ -94,7 +100,8 @@ export function checkCart(user: Pick<User, "diet" | "allergens" | "budget">, { v
     checks.push({ label: `No ${allergen.replaceAll("_", " ")}`, status });
   }
   if (view.max_total !== null) checks.push({ label: `Under ₹${view.max_total}`, status: view.total > view.max_total ? "no" : "ok" });
-  if (user.budget !== null) checks.push({ label: `Budget ₹${user.budget}`, status: view.total > user.budget ? "ask" : "ok" });
+  const budget = budgetFor(user, view);
+  if (budget !== null) checks.push({ label: `Budget ₹${budget}`, status: view.total > budget ? "ask" : "ok" });
   return checks;
 }
 
@@ -224,7 +231,7 @@ export async function clearCart(q: Queryable, userId: string): Promise<void> {
 export function hashCart(user: User, view: CartView): string {
   const agreed = [
     view.restaurant?.id, view.items.map((i) => [i.dish_id, i.quantity, i.unit_price]), view.total,
-    user.address, user.diet, user.allergens, view.avoid_allergens,
+    user.address, user.diet, user.allergens, view.avoid_allergens, view.max_total,
   ];
   return createHash("sha256").update(JSON.stringify(agreed)).digest("hex");
 }

@@ -52,7 +52,8 @@ export function* planReply(now: Situation): Plan {
   const line = cart.items.at(-1);
 
   // The AI has acted in this turn: finish what it started, never repeat it.
-  const done = calls.findLast((c) => ["add_to_cart", "preview_order", "place_order"].includes(c.tool));
+  // An order stopped for want of a clear yes changed nothing, so read the message afresh.
+  const done = calls.findLast((c) => ["add_to_cart", "preview_order", "place_order"].includes(c.tool) && c.output.error_code !== "USER_CONSENT_REQUIRED");
   if (done?.tool === "place_order") return afterPlacing(done.output);
   const last = calls.at(-1);
   if (last?.tool === "cancel_order" && last.output.ok) return cancelledText(last.output);
@@ -198,9 +199,10 @@ export function* planReply(now: Situation): Plan {
     const choice = (adding && choices.find((c) => c.restaurant.id === cart.restaurant?.id)) || choices[0]!;
     if (cart.restaurant && cart.restaurant.id !== choice.restaurant.id && !replace) {
       const old = cart.items.map((item) => item.name).join(", ");
+      const price = quantity > 1 ? `${quantity} × ₹${choice.price} = ₹${quantity * choice.price}` : `₹${choice.price}`;
       return t(
-        `Your cart has ${old} from ${cart.restaurant.name}, and an order comes from one restaurant. Shall I replace it with **${choice.name}** from ${choice.restaurant.name} (₹${choice.price})?`,
-        `Cart mein ${cart.restaurant.name} se ${old} hai, aur ek order ek hi restaurant se hota hai. Kya main use **${choice.name}** (${choice.restaurant.name}, ₹${choice.price}) se badal doon?`);
+        `Your cart has ${old} from ${cart.restaurant.name}, and an order comes from one restaurant. Shall I replace it with **${choice.name}** from ${choice.restaurant.name} (${price})?`,
+        `Cart mein ${cart.restaurant.name} se ${old} hai, aur ek order ek hi restaurant se hota hai. Kya main use **${choice.name}** (${choice.restaurant.name}, ${price}) se badal doon?`);
     }
     return yield* add(choice, wanted, note, replace, "genie", otherOptions(choices, choice.dish_id));
   }

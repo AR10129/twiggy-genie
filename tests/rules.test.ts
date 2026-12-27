@@ -102,14 +102,17 @@ describe("order slip checks", () => {
   const user = { diet: "veg", allergens: ["peanut", "mustard"], budget: 150 } as const;
 
   it("shows one line per rule, and never clears an allergen menus do not label", () => {
-    expect(checkCart({ ...user, allergens: [...user.allergens] }, cart([dish()], 300))).toEqual([
+    expect(checkCart({ ...user, allergens: [...user.allergens] }, cart([dish()]))).toEqual([
       { label: "Vegetarian", status: "ok" }, { label: "No peanut", status: "ok" }, { label: "No mustard", status: "ask" },
-      { label: "No dairy", status: "ok" }, { label: "Under ₹300", status: "ok" }, { label: "Budget ₹150", status: "ok" },
+      { label: "No dairy", status: "ok" }, { label: "Budget ₹150", status: "ok" },
     ]);
+  });
+  it("shows the limit stated for this order in place of the profile budget", () => {
+    expect(checkCart({ ...user, allergens: [] }, cart([dish(), dish()], 300)).at(-1)).toEqual({ label: "Under ₹300", status: expect.any(String) });
   });
   it("turns a line to no when the cart stops fitting, for example after a profile change", () => {
     const checks = checkCart({ ...user, allergens: ["peanut"] }, cart([dish({ allergens: ["peanut", "dairy"] }), dish({ veg_type: "egg" })], 120));
-    expect(checks.map((c) => c.status)).toEqual(["no", "no", "no", "no", "ask"]);
+    expect(checks.map((c) => c.status)).toEqual(["no", "no", "no", "no"]);
   });
   it("is empty for an empty cart", () => {
     expect(checkCart({ ...user, allergens: [] }, cart([]))).toEqual([]);
